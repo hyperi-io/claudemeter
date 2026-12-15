@@ -1,3 +1,10 @@
+## [2.5.25](https://github.com/hyperi-io/claudemeter/compare/v2.5.24...v2.5.25) (2026-12-15)
+
+
+### Bug Fixes
+
+* **usage:** per-account usage cache and auto-compact marker ([286d111](https://github.com/hyperi-io/claudemeter/commit/286d111ab58dfa1b1b60b78269975521c7c72db3))
+
 ## [2.5.24](https://github.com/hyperi-io/claudemeter/compare/v2.5.23...v2.5.24) (2026-10-31)
 
 
