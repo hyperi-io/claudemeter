@@ -33,45 +33,14 @@ const COMPONENT_INDICATOR = {
     major_outage: 'critical'
 };
 
-// Status indicators from Atlassian Statuspage
-// none = operational, minor = degraded, major = partial outage, critical = major outage
-//
-// Icons chosen to be visually distinct per level. Kept in sync with
-// claudeLabelComposer.SERVICE_RENDER which is the actual render path.
-//   - minor:    $(warning) caution triangle - service degraded
-//   - major:    $(error)   red X - partial outage, real impact
-//   - critical: $(error) + red background - Claude is dead, total outage
-const STATUS_INDICATORS = {
-    none: {
-        icon: '$(check)',
-        label: 'Operational',
-        color: undefined,  // default/green
-        level: 'operational'
-    },
-    minor: {
-        icon: '$(warning)',
-        label: 'Degraded',
-        color: 'charts.yellow',
-        level: 'degraded'
-    },
-    major: {
-        icon: '$(error)',
-        label: 'Partial Outage',
-        color: 'claudemeter.outageRed',
-        level: 'outage'
-    },
-    critical: {
-        icon: '$(error)',
-        label: 'Major Outage',
-        color: 'claudemeter.outageRed',
-        level: 'critical'
-    },
-    unknown: {
-        icon: '$(question)',
-        label: 'Unknown',
-        color: undefined,
-        level: 'unknown'
-    }
+// Statuspage indicator -> the label the simulator reports. The render path is
+// claudeLabelComposer.SERVICE_RENDER.
+const STATUS_LABELS = {
+    none: 'Operational',
+    minor: 'Degraded',
+    major: 'Partial Outage',
+    critical: 'Major Outage',
+    unknown: 'Unknown',
 };
 
 let cachedStatus = null;
@@ -244,13 +213,13 @@ function setSimulatedStatus(indicator) {
         currentStatus = null;
         return;
     }
-    if (!STATUS_INDICATORS[indicator]) {
+    if (!STATUS_LABELS[indicator]) {
         return;
     }
     simulatedIndicator = indicator;
     currentStatus = {
         indicator,
-        description: `Simulated ${STATUS_INDICATORS[indicator].label}`,
+        description: `Simulated ${STATUS_LABELS[indicator]}`,
         updatedAt: new Date().toISOString(),
         pageUrl: STATUS_PAGE_URL
     };

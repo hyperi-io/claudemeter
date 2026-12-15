@@ -22,6 +22,7 @@ const path = require('path');
 const os = require('os');
 
 const { getConfigDir } = require('./tokenSource');
+const { pathsEqual } = require('./projectDir');
 
 // Resolved per-call (not at module load) so CLAUDE_CONFIG_DIR is honoured
 // without re-importing.
@@ -183,7 +184,7 @@ function getLiveSessions() {
 function findSessionForWorkspace(workspacePath) {
     if (!workspacePath) return null;
     const sessions = getLiveSessions()
-        .filter(s => s.cwd === workspacePath)
+        .filter(s => typeof s.cwd === 'string' && pathsEqual(s.cwd, workspacePath))
         .sort((a, b) => (b.startedAt || 0) - (a.startedAt || 0));
     return sessions[0] || null;
 }
@@ -191,6 +192,7 @@ function findSessionForWorkspace(workspacePath) {
 module.exports = {
     getClaudeConfigPath,
     getClaudeSessionsDir,
+    readClaudeConfig,
     getOAuthAccount,
     hasMaxContextAccess,
     getLiveSessions,

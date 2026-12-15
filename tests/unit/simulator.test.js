@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 const sim = require('../../src/simulator');
 
-describe('simulator — null returns to live, set/get/clear semantics', () => {
+describe('simulator - null returns to live, set/get/clear semantics', () => {
     beforeEach(() => sim.clearAll());
 
     it('returns null for every getter when nothing simulated', () => {

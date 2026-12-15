@@ -6,7 +6,7 @@
 // These tests run in a tmp dir and use real file I/O (no mocks), because
 // the race condition only appears against actual OS semantics.
 
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
@@ -64,6 +64,9 @@ describe('atomicWriteJson', () => {
 });
 
 describe('mergeSessionData', () => {
+    const NOW = Date.parse('2026-04-12T00:00:00Z');
+    const merge = (existing, incoming) => mergeSessionData(existing, incoming, NOW);
+
     function makeSession(id, when, current = 0) {
         return {
             sessionId: id,
@@ -78,7 +81,7 @@ describe('mergeSessionData', () => {
     }
 
     it('returns empty shape when both inputs are null', () => {
-        const result = mergeSessionData(null, null);
+        const result = merge(null, null);
         expect(result.sessions).toEqual([]);
         expect(result.totals.totalSessions).toBe(0);
     });
@@ -86,7 +89,7 @@ describe('mergeSessionData', () => {
     it('keeps sessions from both sides', () => {
         const existing = { sessions: [makeSession('a', '2026-04-11T10:00:00Z')] };
         const incoming = { sessions: [makeSession('b', '2026-04-11T11:00:00Z')] };
-        const merged = mergeSessionData(existing, incoming);
+        const merged = merge(existing, incoming);
         expect(merged.sessions.map(s => s.sessionId).sort()).toEqual(['a', 'b']);
     });
 
@@ -96,7 +99,7 @@ describe('mergeSessionData', () => {
         const newer = makeSession('shared', '2026-04-11T10:00:00Z', 5000);
         newer.tokenUsage.lastUpdate = '2026-04-11T11:00:00Z';
 
-        const merged = mergeSessionData({ sessions: [older] }, { sessions: [newer] });
+        const merged = merge({ sessions: [older] }, { sessions: [newer] });
         expect(merged.sessions).toHaveLength(1);
         expect(merged.sessions[0].tokenUsage.current).toBe(5000);
     });
@@ -104,7 +107,7 @@ describe('mergeSessionData', () => {
     it('re-derives totals from merged sessions', () => {
         const s1 = makeSession('a', '2026-04-11T10:00:00Z', 100);
         const s2 = makeSession('b', '2026-04-11T11:00:00Z', 200);
-        const merged = mergeSessionData({ sessions: [s1] }, { sessions: [s2] });
+        const merged = merge({ sessions: [s1] }, { sessions: [s2] });
         expect(merged.totals.totalSessions).toBe(2);
         expect(merged.totals.totalTokensUsed).toBe(300);
         expect(merged.totals.lastSessionDate).toBe('2026-04-11T11:00:00Z');
@@ -113,17 +116,26 @@ describe('mergeSessionData', () => {
     it('sorts merged sessions chronologically', () => {
         const later = makeSession('b', '2026-04-11T12:00:00Z');
         const earlier = makeSession('a', '2026-04-11T09:00:00Z');
-        const merged = mergeSessionData({ sessions: [later] }, { sessions: [earlier] });
+        const merged = merge({ sessions: [later] }, { sessions: [earlier] });
         expect(merged.sessions.map(s => s.sessionId)).toEqual(['a', 'b']);
     });
 
     it('ignores malformed session entries without sessionId', () => {
-        const merged = mergeSessionData(
+        const merged = merge(
             { sessions: [{ noId: true }] },
             { sessions: [{ sessionId: 'ok', startTime: '2026-04-11T10:00:00Z', tokenUsage: {} }] }
         );
         expect(merged.sessions).toHaveLength(1);
         expect(merged.sessions[0].sessionId).toBe('ok');
+    });
+
+    it.each([
+        ['updated 29 days ago', '2026-03-14T00:00:00Z', true],
+        ['updated 31 days ago', '2026-03-12T00:00:00Z', false],
+        ['with no parseable time', 'not a date', true],
+    ])('prunes past 30 days: a session %s', (_label, when, kept) => {
+        const merged = merge({ sessions: [makeSession('old', when)] }, null);
+        expect(merged.sessions.map(s => s.sessionId)).toEqual(kept ? ['old'] : []);
     });
 });
 
@@ -254,6 +266,23 @@ describe('file lock ownership', () => {
         expect(JSON.parse(fs.readFileSync(lockPath, 'utf8')).nonce).toMatch(/^someone-else-/);
     });
 
+    it('of several processes stealing one stale lock, exactly one holds it', async () => {
+        const lockPath = `${sessionFile}.lock`;
+        const old = new Date(Date.now() - STALE_LOCK_MS - 60000);
+        for (let round = 0; round < 20; round++) {
+            fs.writeFileSync(lockPath, JSON.stringify({ pid: 1, ts: 0, nonce: `crashed-${round}` }));
+            fs.utimesSync(lockPath, old, old);
+            const results = await Promise.allSettled(
+                Array.from({ length: 4 }, () => acquireFileLock(sessionFile, { timeoutMs: 150 })),
+            );
+            const held = results.filter(r => r.status === 'fulfilled').map(r => r.value);
+            expect(held).toHaveLength(1);
+            expect(fs.readFileSync(lockPath, 'utf8')).toBe(held[0].payload);
+            expect(fs.readdirSync(tmpDir).filter(n => n.endsWith('.stale'))).toEqual([]);
+            await releaseFileLock(held[0]);
+        }
+    });
+
     it('treats a lock as stale only past the longest legitimate hold', () => {
         // usageCache holds the lock across up to three 15 s fetch rounds.
         expect(STALE_LOCK_MS).toBeGreaterThan(3 * 15000);
@@ -291,5 +320,18 @@ describe('SessionTracker - one session per window', () => {
         const onDisk = readFileAsJson(sessionFile);
         expect(onDisk.sessions).toHaveLength(1);
         expect(onDisk.sessions[0].tokenUsage.current).toBe(3);
+    });
+
+    it('skips the write when the value and its source are unchanged', async () => {
+        const t = new SessionTracker(sessionFile);
+        const saves = vi.spyOn(t, 'saveData');
+        const meta = { source: 'rule', confidence: 'inferred' };
+        await t.updateTokens(5000, 1000000, meta);
+        const first = saves.mock.calls.length;
+        await t.updateTokens(5000, 1000000, { ...meta });
+        expect(saves.mock.calls.length).toBe(first);
+        await t.updateTokens(5000, 1000000, { ...meta, confidence: 'authoritative' });
+        await t.updateTokens(6000, 1000000, meta);
+        expect(saves.mock.calls.length).toBe(first + 2);
     });
 });

@@ -9,5 +9,11 @@ export default defineConfig({
         // patches Node's Module resolver so any require('vscode') from
         // source or test code returns a local stub.
         setupFiles: [path.resolve(import.meta.dirname, 'tests/setup.js')],
+        coverage: {
+            provider: 'v8',
+            include: ['src/**/*.js', 'extension.js'],
+            // A floor just under the measured figures, so a change that drops coverage fails.
+            thresholds: { lines: 85, statements: 84, functions: 87, branches: 75 },
+        },
     },
 });

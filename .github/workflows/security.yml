@@ -101,9 +101,9 @@ jobs:
 
       - name: Install Gitleaks
         env:
-          GITLEAKS_VERSION: 8.28.0
-          # From gitleaks_8.28.0_checksums.txt on the v8.28.0 release.
-          GITLEAKS_SHA256: a65b5253807a68ac0cafa4414031fd740aeb55f54fb7e55f386acb52e6a840eb
+          GITLEAKS_VERSION: 8.30.1
+          # From gitleaks_8.30.1_checksums.txt on the v8.30.1 release.
+          GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
         run: |
           set -euo pipefail
           asset="gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"

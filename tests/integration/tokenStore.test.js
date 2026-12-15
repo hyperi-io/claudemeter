@@ -99,6 +99,20 @@ describe('tokenSource.readToken - the states behind "not logged in" (#57)', () =
         expect(tok.expired).toBe(true);
     });
 
+    it.each([
+        ['approved', { approved: ['abcdefghij0123456789'] }, 'ENV_OVERRIDE'],
+        ['rejected', { rejected: ['abcdefghij0123456789'] }, 'ok'],
+        ['never answered', undefined, 'ok'],
+        ['approved, other key', { approved: ['zzzzzzzzzz0123456789'] }, 'ok'],
+    ])('an ANTHROPIC_API_KEY %s in .claude.json -> %s', (_label, responses, want) => {
+        process.env.ANTHROPIC_API_KEY = 'sk-ant-api03-xxabcdefghij0123456789 ';
+        fs.writeFileSync(path.join(tmpDir, '.claude.json'), JSON.stringify({ customApiKeyResponses: responses }));
+        writeStore({ claudeAiOauth: { accessToken: 'oat-live', expiresAt: Date.now() + 3600_000 } });
+        loadReaders();
+        const tok = require('../../src/tokenSource').readToken();
+        expect(tok.ok ? 'ok' : tok.reason).toBe(want);
+    });
+
     it('treats malformed JSON as no token, so login is still offered', () => {
         fs.writeFileSync(path.join(tmpDir, '.credentials.json'), '{ not json');
         expect(loadTokenSource().readToken().reason).toBe('NO_TOKEN');

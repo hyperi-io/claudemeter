@@ -1,7 +1,7 @@
 {
   "name": "claudemeter",
   "displayName": "Claudemeter - Claude AI Usage Monitor",
-  "description": "Monitor your Claude Code usage as you go. Session, weekly and context usage live in your status bar, so you pace yourself instead of simply reacting. Context-rot awareness across every Claude plan.",
+  "description": "Monitor your Claude Code usage as you go. Session, weekly and context usage live in your status bar, so you pace yourself instead of reacting. Context-rot awareness across every Claude plan.",
   "version": "2.5.24",
   "publisher": "hypersec",
   "author": {
@@ -68,6 +68,11 @@
   "activationEvents": [
     "onStartupFinished"
   ],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": true
+    }
+  },
   "main": "./dist/extension.js",
   "scripts": {
     "build": "node esbuild.js",
@@ -254,10 +259,10 @@
         },
         "claudemeter.usageRefreshSeconds": {
           "type": "number",
-          "default": 120,
+          "default": 300,
           "minimum": 30,
           "maximum": 3600,
-          "description": "How often web usage (session / weekly / opus / sonnet / credits) is refreshed, in seconds. The account-global usage is fetched once per this interval and cached so ALL VS Code windows share one network call, rather than each hitting the Claude API and tripping its rate limit (429). Raise it if you still see rate-limit errors with many windows open. Floor 30s."
+          "description": "How often web usage (session / weekly / opus / sonnet / credits) is refreshed, in seconds. The account-global usage is fetched once per this interval and cached so ALL VS Code windows share one network call. Claude Code sessions poll the same rate-limited endpoint, so lowering this makes 429s more likely. Floor 30s."
         },
         "claudemeter.localRefreshSeconds": {
           "type": "number",
@@ -364,7 +369,7 @@
             "Squares (e.g., ■■■□□)",
             "Circles (e.g., ●●●○○)"
           ],
-          "markdownDescription": "How to display usage values in the status bar.\n\n**Platform-aware default**: when this setting is not explicitly configured, Windows uses `barLight` (Block Elements render reliably in the default Windows status-bar font), while macOS and Linux use `barCircle`. Override here to force a specific style on any platform — `barLight` and `barSolid` use Block Elements and are the safest fallback if your chosen style renders unevenly."
+          "markdownDescription": "How to display usage values in the status bar.\n\nUnset, Windows and remote windows (SSH, WSL, containers) use `barLight`, because the Windows status-bar font renders the circles unevenly. macOS and Linux use `barCircle`. `barLight` and `barSolid` are the safe choice if a style renders unevenly."
         },
         "claudemeter.statusBar.tokensDisplay": {
           "type": "string",
@@ -383,21 +388,21 @@
             "Progress bar + max only when extended beyond 200K (e.g. Tk ●●○○○ 1m on a 1M session; just the bar on a 200K session) — default",
             "Token count only, no bar (e.g. Tk 518k/1m)"
           ],
-          "markdownDescription": "How to display the **Tk** (token usage) item in the status bar:\n\n- **bar**: progress bar / percent only — `Tk ●●○○○`\n- **value**: bar + current consumption — `Tk ●●○○○ 518k`\n- **extended**: bar + current/max — `Tk ●●○○○ 518k/1m` (this was the pre-2.3.3 `both` default)\n- **limit** _(default)_: bar + max, shown only when greater than the 200K standard context window — `Tk ●●○○○ 1m` on a 1M session; just the bar on a 200K session\n- **count**: token count only, no bar — `Tk 518k/1m`\n\nWhen the context window limit is inferred rather than authoritative, the max is suppressed to avoid misrepresenting an uncertain value.\n\n_Backward compatibility:_ the legacy `both` value is auto-migrated to `extended` on startup so any existing configuration keeps its previous look._"
+          "markdownDescription": "How to display the **Tk** (token usage) item in the status bar:\n\n- **bar**: progress bar / percent only — `Tk ●●○○○`\n- **value**: bar + current consumption — `Tk ●●○○○ 518k`\n- **extended**: bar + current/max — `Tk ●●○○○ 518k/1m` (this was the pre-2.3.3 `both` default)\n- **limit** _(default)_: bar + max, shown only when greater than the 200K standard context window — `Tk ●●○○○ 1m` on a 1M session; just the bar on a 200K session\n- **count**: token count only, no bar — `Tk 518k/1m`\n\nWhere the context window is inferred rather than known, **extended** and **count** drop the `/max`. **limit** still shows it.\n\nA `|` among the dots marks where Claude Code auto-compacts when that is below the full window, e.g. `Tk ●○|○○○ 1m` for the 400K `auto` window on a 1M model.\n\nThe legacy `both` value is migrated to `extended` on startup."
         },
         "claudemeter.thresholds.warning": {
           "type": "number",
           "default": 80,
           "minimum": 1,
           "maximum": 100,
-          "markdownDescription": "Global usage percentage to show the warning (yellow) indicator. Per-gauge overrides take precedence — see `claudemeter.thresholds.{session,weekly,tokens,sonnet,opus,credits}.warning`."
+          "markdownDescription": "Global usage percentage to show the warning (yellow) indicator. Per-gauge overrides take precedence: `claudemeter.thresholds.{session,weekly,scoped,credits}.warning`. The Tk gauge uses token runways instead (`#claudemeter.thresholds.tokens.profiles#`)."
         },
         "claudemeter.thresholds.error": {
           "type": "number",
           "default": 90,
           "minimum": 1,
           "maximum": 100,
-          "markdownDescription": "Global usage percentage to show the error (red) indicator. Per-gauge overrides take precedence — see `claudemeter.thresholds.{session,weekly,tokens,sonnet,opus,credits}.error`."
+          "markdownDescription": "Global usage percentage to show the error (red) indicator. Per-gauge overrides take precedence: `claudemeter.thresholds.{session,weekly,scoped,credits}.error`. The Tk gauge uses token runways instead (`#claudemeter.thresholds.tokens.profiles#`)."
         },
         "claudemeter.thresholds.session.warning": {
           "type": "number",
@@ -434,7 +439,7 @@
           "maximum": 100,
           "deprecationMessage": "Replaced by token runways: set warningRunwayTokens under claudemeter.thresholds.tokens.profiles. A value here is converted once on startup, then removed.",
           "markdownDeprecationMessage": "Replaced by token runways: set `warningRunwayTokens` under `#claudemeter.thresholds.tokens.profiles#`. A value here is converted once on startup, then removed.",
-          "markdownDescription": "Token-gauge warning (yellow) threshold. Default `65` tracks Claude Code's auto-compact trigger (~83% of the context window, gated by `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE`) minus ~20 — so the gauge turns yellow ~20 percentage points before auto-compact. `0` inherits `claudemeter.thresholds.warning`."
+          "markdownDescription": "Retired percent threshold for the Tk warning (yellow) tier. A value set here becomes `warningRunwayTokens` on startup and is then removed."
         },
         "claudemeter.thresholds.tokens.error": {
           "type": "number",
@@ -443,7 +448,7 @@
           "maximum": 100,
           "deprecationMessage": "Replaced by token runways: set errorRunwayTokens under claudemeter.thresholds.tokens.profiles. A value here is converted once on startup, then removed.",
           "markdownDeprecationMessage": "Replaced by token runways: set `errorRunwayTokens` under `#claudemeter.thresholds.tokens.profiles#`. A value here is converted once on startup, then removed.",
-          "markdownDescription": "Token-gauge error (red) threshold. Default `75` tracks Claude Code's auto-compact trigger (~83% of the context window) minus ~10 — giving roughly 10 percentage points of red runway before auto-compact. `0` inherits `claudemeter.thresholds.error`."
+          "markdownDescription": "Retired percent threshold for the Tk error (red) tier. A value set here becomes `errorRunwayTokens` on startup and is then removed."
         },
         "claudemeter.thresholds.scoped.warning": {
           "type": "number",
@@ -485,7 +490,27 @@
         "claudemeter.thresholds.tokens.profileOverride": {
           "type": "string",
           "default": "",
-          "markdownDescription": "Force a specific Tk profile by name (e.g. `max-20x`, `pro`, `enterprise`). Empty (default) auto-detects from your Claude account signals. Built-in profile names: `pro`, `max-5x`, `max-20x`, `max-unknown`, `team-standard`, `enterprise`, `unknown`."
+          "enum": [
+            "",
+            "pro",
+            "max-5x",
+            "max-20x",
+            "max-unknown",
+            "team-standard",
+            "enterprise",
+            "unknown"
+          ],
+          "enumDescriptions": [
+            "Auto-detect from your Claude account.",
+            "Pro. 1M in Claude Code on Sonnet 5 / Fable 5, and on Opus once usage credits are enabled.",
+            "Max 5x. 1M in Claude Code, no credits needed.",
+            "Max 20x. 1M in Claude Code, no credits needed.",
+            "Max plan, rate-limit tier not detected. Same thresholds as the known Max tiers.",
+            "Team Standard. 1M in Claude Code, no credits needed.",
+            "Enterprise. 1M in Claude Code, same as every other paid plan.",
+            "Detection fallback. Standard thresholds."
+          ],
+          "markdownDescription": "Force a specific Tk profile. Empty (default) auto-detects from your Claude account."
         },
         "claudemeter.thresholds.tokens.profiles": {
           "type": "object",
@@ -496,25 +521,25 @@
           "type": "string",
           "pattern": "^(|#[0-9a-fA-F]{6})$",
           "default": "",
-          "markdownDescription": "Custom hex (e.g. `#6ca0c4`) overriding the rotLight tier colour, and the start of the Tk rot gradient on windows above 200K. Empty (default) inherits from the `claudemeter.rotLight` theme colour, and the gradient starts at near-white `#eef5fc`. Setting this here is theme-agnostic."
+          "markdownDescription": "Custom hex (e.g. `#6ca0c4`) overriding the rotLight tier colour, and the start of the Tk rot gradient on windows above 200K. Empty (default) inherits from the `claudemeter.rotLight` theme colour, and the gradient starts at `#eef5fc` on a dark theme, `#5b8fc4` on a light one."
         },
         "claudemeter.colors.rotDeep": {
           "type": "string",
           "pattern": "^(|#[0-9a-fA-F]{6})$",
           "default": "",
-          "markdownDescription": "Custom hex overriding the rotDeep tier colour, and the end of the Tk rot gradient (just before the yellow warning). Set it if the default deep navy `#163a63` is hard to see on your status bar. Empty inherits from the `claudemeter.rotDeep` theme colour, and the gradient ends at `#163a63`. Theme-agnostic."
+          "markdownDescription": "Custom hex overriding the rotDeep tier colour, and the end of the Tk rot gradient (just before the yellow warning). Set it if the default end is hard to see on your status bar. Empty inherits from the `claudemeter.rotDeep` theme colour, and the gradient ends at `#5b8fc4` on a dark theme, `#163a63` on a light one."
         },
         "claudemeter.colors.warning": {
           "type": "string",
           "pattern": "^(|#[0-9a-fA-F]{6})$",
           "default": "",
-          "markdownDescription": "Custom hex overriding the warning (yellow) tier colour. Empty inherits from `charts.yellow`."
+          "markdownDescription": "Custom hex overriding the Tk gauge's warning (yellow) tier colour. Empty inherits from `charts.yellow`, which the other gauges always use. The compact panel takes it too."
         },
         "claudemeter.colors.error": {
           "type": "string",
           "pattern": "^(|#[0-9a-fA-F]{6})$",
           "default": "",
-          "markdownDescription": "Custom hex overriding the error (red) tier colour. Empty inherits from `claudemeter.outageRed`."
+          "markdownDescription": "Custom hex overriding the Tk gauge's error (red) tier colour. Empty inherits from `claudemeter.outageRed`, which the other gauges always use. The compact panel takes it too."
         },
         "claudemeter.debug": {
           "type": "boolean",
@@ -668,9 +693,11 @@
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
+    "@vitest/coverage-v8": "^4.1.12",
     "@vscode/vsce": "^4.0.0",
     "esbuild": "^0.28.2",
     "eslint": "^10.8.1",
+    "ovsx": "^1.5.0",
     "vitest": "^4.1.11"
   }
 }

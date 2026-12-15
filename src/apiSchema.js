@@ -41,6 +41,7 @@ const OVERAGE_API_SCHEMA = {
     monthlyLimit: { path: 'monthly_credit_limit', type: 'cents', default: 0 },
     usedCredits: { path: 'used_credits', type: 'cents', default: 0 },
     currency: { path: 'currency', type: 'string', default: 'USD' },
+    decimalPlaces: { path: 'decimal_places', type: 'number', default: null },
     outOfCredits: { path: 'out_of_credits', type: 'boolean', default: false },
 };
 
@@ -126,7 +127,13 @@ function normaliseScopedWeekly(gauges, legacy) {
         }));
 }
 
-// Convert cents to dollars and calculate percentage
+// Amounts arrive in minor units with the currency's decimal places beside them
+// (0 for JPY or KRW). Two places when the payload gives none.
+function minorToMajor(amount, places) {
+    const p = Number.isInteger(places) && places >= 0 && places <= 4 ? places : 2;
+    return amount / 10 ** p;
+}
+
 function processOverageData(overageData) {
     if (!overageData) return null;
 
@@ -134,8 +141,8 @@ function processOverageData(overageData) {
 
     if (!extracted.isEnabled) return null;
 
-    const usedDollars = extracted.usedCredits / 100;
-    const limitDollars = extracted.monthlyLimit / 100;
+    const usedDollars = minorToMajor(extracted.usedCredits, extracted.decimalPlaces);
+    const limitDollars = minorToMajor(extracted.monthlyLimit, extracted.decimalPlaces);
 
     return {
         limit: limitDollars,
@@ -158,7 +165,7 @@ function processPrepaidData(creditsData) {
 
     if (balanceCents === 0) return null;
 
-    const balanceDollars = balanceCents / 100;
+    const balanceDollars = minorToMajor(balanceCents, creditsData.decimal_places);
     const currency = creditsData.currency ?? 'USD';
 
     return {

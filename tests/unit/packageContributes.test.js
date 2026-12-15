@@ -43,3 +43,30 @@ describe('colour settings nothing reads', () => {
         expect(text).toMatch(/^[\x00-\x7F]*$/);
     });
 });
+
+describe('Tk profile override', () => {
+    it('offers exactly the built-in profiles, each described, plus auto-detect', () => {
+        const { PROFILES } = require('../../src/tk/profiles');
+        const s = settings['claudemeter.thresholds.tokens.profileOverride'];
+        expect(s.enum).toEqual(['', ...Object.keys(PROFILES)]);
+        expect(s.enumDescriptions).toHaveLength(s.enum.length);
+    });
+});
+
+describe('Restricted Mode', () => {
+    // Every setting a workspace can set changes display only, so an untrusted folder keeps the extension.
+    it('stays enabled in an untrusted workspace', () => {
+        expect(pkg.capabilities.untrustedWorkspaces.supported).toBe(true);
+    });
+});
+
+describe('usage refresh interval', () => {
+    // Claude Code sessions poll the same rate-limited endpoint, so the shared fetch stays at 5 min.
+    it('defaults to 300 s in the manifest and in the code fallback', () => {
+        const fs = require('fs');
+        const path = require('path');
+        expect(settings['claudemeter.usageRefreshSeconds'].default).toBe(300);
+        const src = fs.readFileSync(path.join(__dirname, '../../extension.js'), 'utf8');
+        expect(src).toMatch(/get\('usageRefreshSeconds', 300\)/);
+    });
+});

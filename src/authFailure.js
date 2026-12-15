@@ -3,11 +3,7 @@
 // Purpose:   Name each way the OAuth read can fail, and what to tell the user.
 // Language:  JavaScript (CommonJS)
 //
-// One message for every auth failure sent users round a loop they could not
-// escape (#57): a login that succeeds but persists a blank token renders the
-// same as no login at all, so the advice was "log in again" for a state that
-// re-login reproduces. Each reason now carries its own text and, crucially,
-// whether logging in again can actually help.
+// Each reason says whether logging in again can help: a blank persisted token survives a re-login (#57).
 //
 // vscode-free by design so both the status bar and the tooltip resolve the
 // same wording.
@@ -17,6 +13,21 @@
 
 // canRelogin drives the click action: false suppresses the login prompt, which
 // is the difference between a fix and a treadmill.
+const os = require('os');
+const path = require('path');
+const { keychainServiceName, credentialsFilePath } = require('./tokenSource');
+
+// Filled in per call with the store CLAUDE_CONFIG_DIR selects.
+const DELETE_STORE = Symbol('delete-store');
+
+function deleteStoreLine() {
+    const home = os.homedir();
+    const file = credentialsFilePath();
+    const shown = file.startsWith(home + path.sep) ? '~' + file.slice(home.length) : file;
+    const code = (s) => '`' + String(s).replace(/`/g, '') + '`';
+    return `macOS: ${code(`security delete-generic-password -s "${keychainServiceName()}"`)}. Elsewhere: delete ${code(shown)}.`;
+}
+
 const AUTH_FAILURES = {
     NO_TOKEN: {
         title: 'Not logged into Claude Code',
@@ -29,7 +40,7 @@ const AUTH_FAILURES = {
             'The credential store is there but holds a blank token, so the login did not persist.',
             'Logging in again reproduces it, and so does `claude auth logout` - this one is Claude Code\'s to fix.',
             'What has cleared it for others is deleting the store outright, then logging in.',
-            'macOS: `security delete-generic-password -s "Claude Code-credentials"`. Elsewhere: delete `~/.claude/.credentials.json`.',
+            DELETE_STORE,
             'That also discards any MCP server logins, which have to be re-authorised.',
         ],
         canRelogin: false,
@@ -39,7 +50,8 @@ const AUTH_FAILURES = {
         lines: [
             'The store exists but has no Claude login in it - other entries (e.g. MCP server logins) can outlive the login itself.',
             'Run `claude auth login` to restore it.',
-            'If that does not stick, delete the store first. macOS: `security delete-generic-password -s "Claude Code-credentials"`. Elsewhere: delete `~/.claude/.credentials.json`.',
+            'If that does not stick, delete the store first.',
+            DELETE_STORE,
             'Deleting the store discards MCP server logins too, which have to be re-authorised.',
         ],
         canRelogin: true,
@@ -95,7 +107,7 @@ function describeAuthFailure(reason, context) {
     const { override, lookedIn, cause } = typeof context === 'string'
         ? { lookedIn: context }
         : (context || {});
-    const lines = [...spec.lines];
+    const lines = spec.lines.map((l) => (l === DELETE_STORE ? deleteStoreLine() : l));
     if (override) lines.unshift(`Claude Code is using ${esc(override)} instead of a subscription login.`);
     if (lookedIn) lines.push(`Looked in: ${esc(lookedIn)}`);
     if (cause) lines.push(`Reported by Claude: ${esc(cause)}`);

@@ -2,7 +2,7 @@
 // install) credential precedence that issue #50 exercised on macOS: a stale,
 // expired ~/.claude/.credentials.json must not shadow a valid Keychain token.
 
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 const { createHash } = require('crypto');
 const {
     chooseToken,
@@ -189,5 +189,47 @@ describe('tokenSource.keychainServiceName - derived, never searched', () => {
         process.env.CLAUDE_CONFIG_DIR = '/tmp/ignored';
         process.env.CLAUDE_SECURESTORAGE_CONFIG_DIR = '';
         expect(keychainServiceName()).toBe(KEYCHAIN_SERVICE);
+    });
+});
+
+// A `security` call that times out has already held the extension host for the
+// whole timeout, so the next poll must not run it again straight away.
+describe('tokenSource Keychain read - backoff after a timeout', () => {
+    const cp = require('child_process');
+    const realExec = cp.execFileSync;
+    const realPlatform = Object.getOwnPropertyDescriptor(process, 'platform');
+    const tsPath = require.resolve('../../src/tokenSource');
+    let dir;
+
+    beforeEach(() => {
+        dir = require('fs').mkdtempSync(require('path').join(require('os').tmpdir(), 'claudemeter-kc-'));
+        process.env.CLAUDE_CONFIG_DIR = dir;
+        Object.defineProperty(process, 'platform', { value: 'darwin' });
+        vi.useFakeTimers({ toFake: ['Date'] });
+    });
+
+    afterEach(() => {
+        cp.execFileSync = realExec;
+        Object.defineProperty(process, 'platform', realPlatform);
+        vi.useRealTimers();
+        delete process.env.CLAUDE_CONFIG_DIR;
+        delete require.cache[tsPath];
+        require('fs').rmSync(dir, { recursive: true, force: true });
+    });
+
+    it.each([
+        ['a timeout, 30 s later', { code: 'ETIMEDOUT' }, 30_000, 1],
+        ['a kill signal, 30 s later', { signal: 'SIGTERM' }, 30_000, 1],
+        ['a timeout, 61 s later', { code: 'ETIMEDOUT' }, 61_000, 2],
+        ['a missing item, 3 s later', { status: 44 }, 3_000, 2],
+    ])('re-runs security only when due, after %s', (_label, failure, gap, calls) => {
+        let n = 0;
+        cp.execFileSync = () => { n++; throw Object.assign(new Error('security failed'), failure); };
+        delete require.cache[tsPath];
+        const { readToken } = require('../../src/tokenSource');
+        readToken();
+        vi.advanceTimersByTime(gap);
+        readToken();
+        expect(n).toBe(calls);
     });
 });

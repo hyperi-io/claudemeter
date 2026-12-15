@@ -28,9 +28,12 @@ assets/src/**
 
 # Tests and dev configs (not needed by end users)
 tests/**
+coverage/**
 vitest.config.mjs
 renovate.json
 .mcp.json
+.nvmrc
+.hyperi-classification
 
 # Dependencies. esbuild bundles the extension into dist/, and there are no
 # runtime dependencies to ship, so node_modules is fully excluded.

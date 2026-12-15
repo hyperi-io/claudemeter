@@ -14,11 +14,11 @@
 //                Anthropic strings come from the credential store and the
 //                OAuth /profile response; they are compared as-is.
 //
-//                The org tier arrives as organizationType, the plan token
-//                from ~/.claude.json oauthAccount and the /profile
-//                organization_type field ('claude_team',
-//                'claude_enterprise'). orgType ('Team', 'Enterprise') is
-//                the bootstrap API's spelling, still accepted. Do not
+//                organizationType comes from ~/.claude.json oauthAccount
+//                and /profile's organization_type. 'claude_team' and
+//                'claude_enterprise' pick an org profile, 'claude_max' and
+//                'claude_pro' stand in for a missing plan token. orgType
+//                ('Team', 'Enterprise') is the bootstrap API's spelling. Do not
 //                import or call formatSubscriptionType /
 //                formatRateLimitTier here - those are display formatters
 //                and a parallel-normalisation hazard.
@@ -33,6 +33,8 @@
 
 const { PROFILES } = require('./profiles.js');
 
+const PLAN_BY_ORG_TYPE = { claude_max: 'max', claude_pro: 'pro' };
+
 let hasWarnedUnknown = false;
 
 /**
@@ -43,10 +45,12 @@ let hasWarnedUnknown = false;
  * @returns {object} a profile from PROFILES (never null - always falls back to 'unknown')
  */
 function selectProfile(signals, logger = null) {
-    const subscriptionType = signals?.subscriptionType;
+    const organizationType = signals?.organizationType;
+    // /profile names a personal plan by organization type where the credentials carry no plan token.
+    const subscriptionType = signals?.subscriptionType
+        || PLAN_BY_ORG_TYPE[organizationType];
     const rateLimitTier = signals?.rateLimitTier;
     const orgType = signals?.orgType;
-    const organizationType = signals?.organizationType;
     const isEnterprise = orgType === 'Enterprise' || organizationType === 'claude_enterprise';
     const isTeam = orgType === 'Team' || organizationType === 'claude_team';
 

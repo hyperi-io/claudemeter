@@ -7,18 +7,9 @@
 // License:   MIT
 // Copyright: (c) 2026 HYPERI PTY LIMITED
 //
-// This module was extracted from statusBar.js so the new
-// tokensDisplay option (bar / count / both) can be covered by
-// fast, deterministic unit tests without pulling in the vscode
-// module stub or any config lookups. Everything in here takes
-// its inputs as parameters.
+// vscode-free: every input is a parameter.
 
-// Display mode for claudemeter.statusBar.tokensDisplay.
-//
-// The enum expanded in 2.3.x to give finer control over the numeric
-// half of the Tk indicator. Old users who had `both` (the previous
-// default) are auto-migrated to `extended` in extension.js, so they
-// see no visible change.
+// Display mode for claudemeter.statusBar.tokensDisplay. Legacy `both` reads as `extended`.
 //
 //   bar      - "Tk ●○○○○"              just the progress bar / percent
 //   value    - "Tk ●○○○○ 518k"         bar + current consumption
@@ -81,26 +72,35 @@ function formatTokenCount(n) {
     return `${k}k`;
 }
 
+// ASCII, so the auto-compact marker never pulls in a fallback font.
+const COMPACT_MARKER = '|';
+
 // Render a percentage as a filled-vs-empty progress bar using the
 // given style. Percent is clamped to [0, 100] and rounded to the
 // nearest whole bar cell.
-function formatAsBar(percent, style, width = 5) {
+function formatAsBar(percent, style, width = 5, markerPercent = null) {
     const clamped = Math.max(0, Math.min(100, percent || 0));
     const filled = Math.round((clamped / 100) * width);
     const chars = BAR_STYLES[style] || BAR_STYLES.barLight;
-    return chars.filled.repeat(filled) + chars.empty.repeat(width - filled);
+    const cells = chars.filled.repeat(filled) + chars.empty.repeat(width - filled);
+    if (markerPercent == null || !Number.isFinite(markerPercent)) return cells;
+    // A marker that rounds to either end of the bar says nothing.
+    const at = Math.round((markerPercent / 100) * width);
+    if (at <= 0 || at >= width) return cells;
+    const glyphs = [...cells];
+    return glyphs.slice(0, at).join('') + COMPACT_MARKER + glyphs.slice(at).join('');
 }
 
 // Build the indicator half of the Tk display - either a bar (via
 // formatAsBar) or the bare percent string, depending on usageFormat.
 // For the default/minimal display modes this is what sits next to
 // the k-count in the value/extended/limit modes, or alone in `bar` mode.
-function formatIndicator(percent, usageFormat) {
+function formatIndicator(percent, usageFormat, markerPercent = null) {
     if (percent == null || Number.isNaN(percent)) return NO_DATA;
     if (usageFormat === 'percent') {
         return `${percent}%`;
     }
-    return formatAsBar(percent, usageFormat);
+    return formatAsBar(percent, usageFormat, 5, markerPercent);
 }
 
 // Render the numeric half of the Tk indicator for a given tokensDisplay
@@ -165,6 +165,7 @@ function formatTokensDisplay(opts) {
         limit,
         knownLimit = false,
         usageFormat = 'barCircle',
+        compactPercent = null,
     } = opts || {};
 
     if (percent == null && current == null) {
@@ -178,11 +179,11 @@ function formatTokensDisplay(opts) {
         // count-only mode - no bar. If count came back empty (unknown
         // limit on a limit-mode that needs it), fall back to bar so
         // the user sees *something*.
-        return count || formatIndicator(percent, usageFormat);
+        return count || formatIndicator(percent, usageFormat, compactPercent);
     }
 
     // Everything else shows the bar. The numeric count follows if non-empty.
-    const bar = formatIndicator(percent, usageFormat);
+    const bar = formatIndicator(percent, usageFormat, compactPercent);
     return count ? `${bar} ${count}` : bar;
 }
 

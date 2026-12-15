@@ -19,7 +19,7 @@
 //     platformTooltipLines,        // from claudeLabelComposer (service status)
 //     activityQuipOverride,        // optional override for activity status line
 //     happyHourState,              // { active, icon, endsAt } from happyHour resolver
-//     extensionVersion,            // from vscode.extensions.getExtension(...)
+//     extensionVersion,            // from the activation context's extension
 //     repositoryUrl,               // manifest repo URL, footer version links to it
 //     marketplaceUrl,              // marketplace review deep-link, footer "rate it"
 //     brandIconDataUri,            // tiny HyperI hound data URI, footer brand link
@@ -201,6 +201,14 @@ function renderSessionBlock(state) {
     return lines;
 }
 
+const COMPACT_SOURCE_LABELS = {
+    auto: 'auto',
+    env: 'CLAUDE_CODE_AUTO_COMPACT_WINDOW',
+    modelSettings: 'modelSettings',
+    settings: 'autoCompactWindow',
+    pct: 'CLAUDE_AUTOCOMPACT_PCT_OVERRIDE',
+};
+
 function renderCurrentContextBlock(state) {
     const { sessionData, tokensInfo, remoteName } = state;
     // A gauge that is absent for a structural reason has to say so, or it
@@ -221,7 +229,10 @@ function renderCurrentContextBlock(state) {
         `Tokens ${formatCompact(sessionData.tokenUsage.current)} / `
         + `${formatCompact(sessionData.tokenUsage.limit)}`,
     ];
-
+    if (tokensInfo?.compactAt) {
+        const from = COMPACT_SOURCE_LABELS[tokensInfo.compactSource];
+        lines.push(`Auto-compacts near ${formatCompact(tokensInfo.compactAt)}${from ? ` (${from})` : ''}`);
+    }
 
     if (tokensInfo?.recommendation) {
         // Recommendations are pre-split into short segments separated

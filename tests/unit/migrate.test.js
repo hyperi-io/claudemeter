@@ -22,7 +22,7 @@ const deepFreeze = (value) => {
     return value;
 };
 
-describe('migrateLegacySettings — happy paths', () => {
+describe('migrateLegacySettings - happy paths', () => {
     beforeEach(() => vscode._resetConfigValues());
 
     it('migrates legacy 70% warning on 1M window for max-20x profile', async () => {
@@ -94,7 +94,7 @@ describe('migrateLegacySettings — happy paths', () => {
     });
 });
 
-describe('migrateLegacySettings — idempotency', () => {
+describe('migrateLegacySettings - idempotency', () => {
     beforeEach(() => vscode._resetConfigValues());
 
     it('does not overwrite when new key already set (idempotency check)', async () => {
@@ -132,7 +132,7 @@ describe('migrateLegacySettings — idempotency', () => {
     });
 });
 
-describe('migrateLegacySettings — defensive paths', () => {
+describe('migrateLegacySettings - defensive paths', () => {
     beforeEach(() => vscode._resetConfigValues());
 
     it('skips when no profile detected', async () => {
@@ -178,7 +178,7 @@ describe('migrateLegacySettings — defensive paths', () => {
     });
 });
 
-describe('migrateLegacySettings — return shape', () => {
+describe('migrateLegacySettings - return shape', () => {
     beforeEach(() => vscode._resetConfigValues());
 
     it('returns {migrated, skipped} object', async () => {

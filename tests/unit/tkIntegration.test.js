@@ -8,7 +8,7 @@ const { getTkLevel } = require('../../src/tk/thresholds');
 const { TIER_COLORS } = require('../../src/tk/colorMap');
 const { TIER_RECOMMENDATIONS } = require('../../src/tk/recommendations');
 
-describe('tk integration — detection → profile → level → colour → recommendation', () => {
+describe('tk integration - detection → profile → level → colour → recommendation', () => {
     beforeEach(() => resetUnknownWarning());
 
     it('Max-20x at 700K used on 1M → rotDeep + rot blue + rot recommendation', () => {
@@ -123,7 +123,7 @@ describe('tk integration — detection → profile → level → colour → reco
     });
 });
 
-describe('tk integration — colorMap and recommendations cover all five tier names', () => {
+describe('tk integration - colorMap and recommendations cover all five tier names', () => {
     it('every level except normal has a colorMap entry', () => {
         ['rotLight', 'rotDeep', 'warning', 'error'].forEach((tier) => {
             expect(TIER_COLORS[tier]).not.toBeNull();

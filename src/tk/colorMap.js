@@ -40,14 +40,10 @@ const TIER_COLORS = Object.freeze({
     normal: null,
 });
 
-// Anchors for the continuous rot gauge gradient (interpolated in OKLab by
-// src/tk/gradient.js). The gauge ramps from `start` at the rot floor
-// (~400K) to `end` just before the yellow threshold, replacing the two
-// discrete rotLight/rotDeep swatches above for the multi-panel Tk colour.
-// rotLight/rotDeep remain in use for compact mode and tier-snap testing.
+// Rot gradient anchors per theme kind, each at least 3:1 on the stock status bar (#181818 dark, #f8f8f8 light).
 const ROT_GRADIENT = Object.freeze({
-    start: '#eef5fc',   // near-white blue (rot floor)
-    end:   '#163a63',   // deep navy (pre-yellow)
+    dark:  Object.freeze({ start: '#eef5fc', end: '#5b8fc4' }),
+    light: Object.freeze({ start: '#5b8fc4', end: '#163a63' }),
 });
 
 module.exports = { TIER_COLORS, ROT_GRADIENT };

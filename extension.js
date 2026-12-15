@@ -36,7 +36,8 @@ const { getStats: getActivityStats } = require('./src/activityMonitor');
 const { SessionTracker } = require('./src/sessionTracker');
 const { ClaudeDataLoader } = require('./src/claudeDataLoader');
 const { selectProfile, resetUnknownWarning } = require('./src/tk/profileSelector');
-const { CONFIG_NAMESPACE, COMMANDS, getTokenLimit, resolveTokenLimit, setDevMode, isDebugEnabled, getDebugChannel, disposeDebugChannel, initFileLogger, fileLog, scrubHome, getDefaultDebugLogPath, clientSideRemoteName } = require('./src/utils');
+const { resolveAutoCompactWindow } = require('./src/autoCompact');
+const { PATHS, CONFIG_NAMESPACE, COMMANDS, getTokenLimit, resolveTokenLimit, setDevMode, isDebugEnabled, getDebugChannel, disposeDebugChannel, initFileLogger, fileLog, scrubHome, getDefaultDebugLogPath, clientSideRemoteName, setSelfExtension } = require('./src/utils');
 const {
     getCredentialsPath,
     readCredentials,
@@ -68,9 +69,11 @@ let credentialsInfo = null;
 let autoRefreshTimer;
 let localRefreshTimer;
 let serviceStatusTimer;
+let startupFetchTimer = null;
+let migrationPending = false;
 let sessionTracker;
 let claudeDataLoader;
-let jsonlWatcher;
+let extraDataLoaders = [];
 let jsonlUpdateTimer = null;
 let tokenWatcherDispose = null;
 let awaitTokenTimer = null;
@@ -226,7 +229,7 @@ function awaitTokenThenFetch() {
         if (tok.ok) {
             stopAwaitToken();
             fileLog('Token appeared after login - fetching');
-            await performFetch(true);
+            await performFetch(true).catch((err) => fileLog(`Post-login fetch failed: ${err.message}`));
             return;
         }
         // A login that reports success and stores a blank token is the state
@@ -261,21 +264,17 @@ function awaitTokenThenFetch() {
     }, 3000);
 }
 
-// Single-flight guard. performFetch is triggered by the auto-refresh timer,
-// the credential-store watcher, the post-login poll, account-switch, and
-// manual commands -- these overlap and would race the global usageData and
-// the spinner (an early finisher hides the spinner while a later fetch is
-// still running). Coalesce concurrent runs into one promise; a manual caller
-// waits for any in-flight run then does its own, so the no-token login prompt
-// still fires on demand. fresh does the same for a caller whose state the
-// in-flight run predates, such as an account switch.
+// Background callers join the run in flight. A manual or fresh caller queues its own run behind the latest one, so runs never overlap.
 let fetchInFlight = null;
 async function performFetch(isManual = false, { fresh = false } = {}) {
-    if (fetchInFlight) {
-        if (!isManual && !fresh) return fetchInFlight;
-        try { await fetchInFlight; } catch { /* the in-flight run handled its own error */ }
-    }
-    const run = performFetchInner(isManual);
+    if (fetchInFlight && !isManual && !fresh) return fetchInFlight;
+    const prior = fetchInFlight;
+    const run = (async () => {
+        if (prior) {
+            try { await prior; } catch { /* the in-flight run handled its own error */ }
+        }
+        return performFetchInner(isManual);
+    })();
     fetchInFlight = run;
     try {
         return await run;
@@ -294,6 +293,8 @@ async function performFetchInner(isManual = false) {
     // handled = this branch already showed its own UX (login prompt / info),
     // so a caller like FETCH_NOW should not also show a generic error toast.
     let handled = false;
+    // A live fetch that failed while the shared cache still had figures to show.
+    let staleError = null;
 
     // tokenOnlyMode: user opted out of web usage, just the local Tk gauge.
     if (config.get('tokenOnlyMode', false)) {
@@ -310,7 +311,7 @@ async function performFetchInner(isManual = false) {
         // the api.anthropic.com rate limit (429). Floor 30s.
         const maxAgeMs = getUsageRefreshSeconds() * 1000;
         const account = accountKey(credentialsInfo);
-        const res = await cachedFetchUsage(() => oauthFetcher.fetchUsageData(), maxAgeMs, { account });
+        const res = await cachedFetchUsage(() => oauthFetcher.fetchUsageData(), maxAgeMs, { account, log: fileLog });
         if (accountKey(credentialsInfo) !== account) {
             // The account switched while this ran; its own fetch follows.
             fileLog('Discarded usage fetched for the previous account');
@@ -322,6 +323,7 @@ async function performFetchInner(isManual = false) {
             applyProfileSignals(usageData.accountInfo);
         }
         if (res.fromCache) {
+            staleError = res.error || null;
             fileLog(res.error
                 ? `Web usage from cache (live fetch failed: ${describeFetchError(res.error)})`
                 : 'Web usage from shared cache');
@@ -355,8 +357,10 @@ async function performFetchInner(isManual = false) {
             // An auth override is informational, not an error toast.
             handled = reason === 'ENV_OVERRIDE' || (isManual && canRelogin);
         } else {
-            fileLog(`OAuth usage fetch failed: ${error.message}`);
-            console.error('Claudemeter web fetch failed:', error);
+            fileLog(error.held
+                ? `OAuth usage fetch held after ${error.message} until ${new Date(error.retryAt).toISOString()}`
+                : `OAuth usage fetch failed: ${error.message}`);
+            console.error(scrubHome(`Claudemeter web fetch failed: ${error.message}`));
         }
     } finally {
         if (!currentSessionData?.tokenUsage) tokenError = new Error('No token data available');
@@ -371,7 +375,20 @@ async function performFetchInner(isManual = false) {
         }
     }
 
-    return { webError, tokenError, handled };
+    return { webError, tokenError, handled, staleError };
+}
+
+// The env Claude Code's VS Code extension launches the CLI with: this host's
+// env plus its claudeCode.environmentVariables ({name, value} pairs).
+function claudeCodeEnv() {
+    const env = { ...process.env };
+    const vars = vscode.workspace.getConfiguration('claudeCode').get('environmentVariables');
+    if (Array.isArray(vars)) {
+        for (const v of vars) {
+            if (v && typeof v.name === 'string' && v.name) env[v.name] = String(v.value ?? '');
+        }
+    }
+    return env;
 }
 
 // The identity the shared usage cache is keyed by, so one account's usage is
@@ -385,9 +402,17 @@ function accountKey(creds) {
 // bug reporters at.
 function describeFetchError(error) {
     if (!error) return 'unknown';
-    if (!error.authReason) return error.message;
+    if (!error.authReason) return error.held ? `${error.message}, held` : error.message;
     const cause = error.authContext && error.authContext.cause;
     return `${error.authReason}${cause ? ` (${cause})` : ''}`;
+}
+
+// A held fetch says when the next try is, so a refresh click during the hold explains itself.
+function describeFailedFetch(error) {
+    if (!error.retryAt) return `Failed to fetch Claude usage: ${error.message}`;
+    const at = new Date(error.retryAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+    const why = error.message === 'API_ERROR_429' ? 'Anthropic is rate-limiting the usage endpoint' : `the usage endpoint failed (${error.message})`;
+    return `Claude usage unavailable: ${why}. Next try ${at}.`;
 }
 
 // Seed the Tk profile signals (subscriptionType, rateLimitTier) from the
@@ -459,7 +484,7 @@ function applyTokenOnlyMode(on) {
 // when the shared cache has gone stale, and only one window actually hits the
 // network.
 function getUsageRefreshSeconds() {
-    const seconds = vscode.workspace.getConfiguration(CONFIG_NAMESPACE).get('usageRefreshSeconds', 120);
+    const seconds = vscode.workspace.getConfiguration(CONFIG_NAMESPACE).get('usageRefreshSeconds', 300);
     return Math.max(30, Math.min(3600, seconds));
 }
 
@@ -467,8 +492,8 @@ function restartAutoRefreshTimer() {
     clearInterval(autoRefreshTimer);
     const clamped = getUsageRefreshSeconds();
     console.log(`Web auto-refresh enabled: every ${clamped}s (shared across windows)`);
-    autoRefreshTimer = setInterval(async () => {
-        await performFetch();
+    autoRefreshTimer = setInterval(() => {
+        performFetch().catch((err) => fileLog(`Auto-refresh fetch failed: ${err.message}`));
     }, clamped * 1000);
 }
 
@@ -482,8 +507,8 @@ function restartLocalRefreshTimer() {
         .get('localRefreshSeconds', DEFAULT_LOCAL_REFRESH_SECONDS);
     const clampedSeconds = Math.max(5, Math.min(60, seconds));
     console.log(`Local refresh enabled: polling token data every ${clampedSeconds} seconds`);
-    localRefreshTimer = setInterval(async () => {
-        await updateTokensFromJsonl(true);
+    localRefreshTimer = setInterval(() => {
+        updateTokensFromJsonl(true).catch((err) => fileLog(`Local refresh failed: ${err.message}`));
     }, clampedSeconds * 1000);
 }
 
@@ -498,7 +523,8 @@ async function setupTokenMonitoring(context) {
         }
     });
 
-    currentWorkspacePath = vscode.workspace.workspaceFolders?.[0]?.uri?.fsPath || null;
+    const folderPaths = (vscode.workspace.workspaceFolders || []).map(f => f.uri?.fsPath).filter(Boolean);
+    currentWorkspacePath = folderPaths[0] || null;
 
     // Initialise file logger with workspace path for instance identification
     initFileLogger(currentWorkspacePath);
@@ -522,6 +548,8 @@ async function setupTokenMonitoring(context) {
     }
 
     claudeDataLoader = new ClaudeDataLoader(currentWorkspacePath, debugLog);
+    // A multi-root window gets a loader per folder, and Tk shows the largest live session.
+    extraDataLoaders = folderPaths.slice(1).map(p => new ClaudeDataLoader(p, debugLog));
 
     const claudeDir = await claudeDataLoader.findClaudeDataDirectory();
     if (!claudeDir) {
@@ -534,43 +562,30 @@ async function setupTokenMonitoring(context) {
 
     debugLog(`Found Claude data directory: ${claudeDir}`);
 
-    // Only watch project-specific directory to prevent cross-project contamination
-    const projectDir = await claudeDataLoader.getProjectDataDirectory();
-
-    if (!projectDir) {
-        debugLog(`Project directory not found for workspace: ${currentWorkspacePath}`);
-        debugLog(`   Expected: ${claudeDataLoader.projectDirName}`);
-        debugLog('   Token monitoring will only work once Claude Code creates data for this project.');
-        debugLog('   Will retry on next refresh cycle.');
-        await updateTokensFromJsonl(false);
-        return;
-    }
-
-    debugLog(`Watching project-specific directory ONLY: ${projectDir}`);
-
     await updateTokensFromJsonl(false);
 
-    if (fs.existsSync(projectDir)) {
-        jsonlWatcher = vscode.workspace.createFileSystemWatcher(
+    // Only each folder's own project directory is watched, so no other
+    // project's session can reach this window's gauge.
+    for (const loader of [claudeDataLoader, ...extraDataLoaders]) {
+        const projectDir = await loader.getProjectDataDirectory();
+        if (!projectDir || !fs.existsSync(projectDir)) {
+            debugLog(`Project directory not found for workspace: ${loader.workspacePath} (expected ${loader.projectDirName}), retrying each refresh`);
+            continue;
+        }
+        const watcher = vscode.workspace.createFileSystemWatcher(
             new vscode.RelativePattern(projectDir, '*.jsonl')
         );
-
-        jsonlWatcher.onDidChange((uri) => {
+        watcher.onDidChange((uri) => {
             debugLog(`JSONL file changed: ${uri.fsPath}`);
             scheduleJsonlUpdate();
         });
-
-        jsonlWatcher.onDidCreate((uri) => {
+        watcher.onDidCreate((uri) => {
             debugLog(`New JSONL file created: ${uri.fsPath}`);
             scheduleJsonlUpdate();
         });
-
-        context.subscriptions.push(jsonlWatcher);
-        debugLog('File watcher active for project JSONL changes');
+        context.subscriptions.push(watcher);
+        debugLog(`Watching: ${projectDir}/*.jsonl`);
     }
-
-    debugLog('Token monitoring initialised');
-    debugLog(`   Watching: ${projectDir}/*.jsonl`);
 }
 
 // Build a full diagnostic state dump for bug reports. No secrets (we
@@ -788,7 +803,12 @@ async function updateTokensFromJsonl(silent = false) {
     // remote window (#58). The refresh timer fires regardless of that.
     if (!claudeDataLoader) return;
     try {
-        const usage = await claudeDataLoader.getCurrentSessionUsage();
+        const loaders = [claudeDataLoader, ...extraDataLoaders];
+        const usages = await Promise.all(loaders.map(l => l.getCurrentSessionUsage()));
+        const best = usages.reduce((top, u, i) =>
+            (u.isActive && u.totalTokens > (usages[top].isActive ? usages[top].totalTokens : -1) ? i : top), 0);
+        const usage = usages[best];
+        const sessionWorkspacePath = loaders[best].workspacePath;
 
         if (!silent) {
             if (usage.isActive) {
@@ -806,16 +826,26 @@ async function updateTokensFromJsonl(silent = false) {
                 // response (usageData); it's null on tokenOnlyMode or before the
                 // first fetch, and the resolver falls back to local creds then.
                 const liveAccountInfo = usageData?.accountInfo || null;
-                const resolved = resolveTokenLimit({
+                let resolved = resolveTokenLimit({
                     modelIds: usage.modelIds,
                     observedFloor: usage.totalTokens,
-                    capabilities: liveAccountInfo?.capabilities || null,
                     organizationType: liveAccountInfo?.organizationType || credentialsInfo?.organizationType || null,
                     subscriptionType: liveAccountInfo?.subscriptionType || credentialsInfo?.subscriptionType || null,
                     creditsEnabled: liveAccountInfo?.creditsEnabled ?? null,
                 });
+                const compact = resolveAutoCompactWindow({
+                    modelId: usage.modelIds?.[0] || null,
+                    contextWindow: resolved.limit,
+                    ccVersion: usage.ccVersion || null,
+                    workspacePath: sessionWorkspacePath,
+                    env: claudeCodeEnv(),
+                });
+                if (compact.contextWindow < resolved.limit && resolved.source !== 'simulated') {
+                    resolved = { ...resolved, limit: compact.contextWindow, source: 'env:CLAUDE_CODE_DISABLE_1M_CONTEXT' };
+                }
                 if (!silent) {
                     debugLog(`Context window resolved: ${resolved.limit.toLocaleString()} (source=${resolved.source}, confidence=${resolved.confidence})`);
+                    debugLog(`Auto-compact window: ${compact.window.toLocaleString()} (source=${compact.source}${compact.pct ? `, pct=${compact.pct}` : ''})`);
                 }
                 // The Tk display value is built straight from THIS window's live
                 // read - not the tracker - so it can never show another
@@ -828,6 +858,10 @@ async function updateTokensFromJsonl(silent = false) {
                         lastUpdate: new Date().toISOString(),
                         limitSource: resolved.source,
                         limitConfidence: resolved.confidence,
+                        compactWindow: compact.window,
+                        compactPct: compact.pct,
+                        compactSource: compact.source,
+                        prevContext: usage.prevContextTotal ?? null,
                     },
                 };
             } else {
@@ -835,6 +869,7 @@ async function updateTokensFromJsonl(silent = false) {
                 currentSessionData = null;
             }
             updateStatusBarWithAllData();
+            if (migrationPending && currentSessionData) runLegacySettingsMigration();
 
             // History only, written to this window's own session. Nothing reads
             // it for display, so a stalled lock or a failed write never holds
@@ -882,6 +917,19 @@ async function migrateDeprecatedSettings() {
     }
 }
 
+// Files from the retired browser-login flow, and config modes set before writes used 0o700/0o600.
+// usage-cache.json stays: windows on 2.5.24 and earlier still share usage through it.
+const RETIRED_FILES = ['session-cookie.json', 'device-cookies.json'];
+
+async function tidyConfigDir() {
+    const dir = PATHS.CONFIG_DIR;
+    for (const name of RETIRED_FILES) {
+        await fs.promises.unlink(path.join(dir, name)).catch(() => {});
+    }
+    await fs.promises.chmod(dir, 0o700).catch(() => {});
+    await fs.promises.chmod(path.join(dir, 'debug.log'), 0o600).catch(() => {});
+}
+
 // One-shot migration of legacy percent-threshold settings to the new
 // profile-driven token-runway model. Runs every activation; idempotent
 // (no-ops once a user's keys are migrated and legacy keys are gone).
@@ -910,12 +958,20 @@ async function runLegacySettingsMigration() {
             organizationType: credentialsInfo.organizationType,
         }, logger);
 
-        // resolveTokenLimit() is self-contained: reads vscode settings,
-        // model aliases, s1mAccessCache and credentials internally.
-        const { limit: contextWindow } = resolveTokenLimit();
+        // The runway depends on the window, so the 200K fallback would convert a
+        // 1M user's percentages wrongly: wait for the first live token read.
+        const live = currentSessionData?.tokenUsage;
+        const { limit: contextWindow, source } = live
+            ? { limit: live.limit, source: live.limitSource }
+            : resolveTokenLimit();
         if (!contextWindow || typeof contextWindow !== 'number') {
             return;
         }
+        if (source === 'standard' && !live) {
+            migrationPending = true;
+            return;
+        }
+        migrationPending = false;
 
         await migrateLegacySettings(vscode, contextWindow, profile, logger);
     } catch (err) {
@@ -929,13 +985,16 @@ async function runLegacySettingsMigration() {
 function registerCommands(context) {
     context.subscriptions.push(
         vscode.commands.registerCommand(COMMANDS.FETCH_NOW, async () => {
-            const { webError, handled } = await performFetch(true);
+            const { webError, handled, staleError } = await performFetch(true);
+            if (!webError && staleError && (staleError.held || /^(API_ERROR_|FETCH_TIMEOUT)/.test(staleError.message))) {
+                vscode.window.showInformationMessage(`${describeFailedFetch(staleError)} Showing the last figures.`);
+            }
             if (webError && !handled) {
                 // An auth message already states the failure in full; prefixing
                 // it would say the same thing twice.
                 vscode.window.showErrorMessage(webError.authReason
                     ? webError.message
-                    : `Failed to fetch Claude usage: ${webError.message}`);
+                    : describeFailedFetch(webError));
             }
         })
     );
@@ -1123,6 +1182,7 @@ async function runSetupStep(name, step) {
 }
 
 async function activate(context) {
+    setSelfExtension(context.extension);
     // Enable debug mode in Extension Development Host (F5)
     if (context.extensionMode === vscode.ExtensionMode.Development) {
         setDevMode(true);
@@ -1133,6 +1193,7 @@ async function activate(context) {
 
     await runSetupStep('deprecated settings', migrateDeprecatedSettings);
     await runSetupStep('debug log path', clearPersistedDefaultLogPath);
+    await runSetupStep('config dir tidy', tidyConfigDir);
 
     // Log version on startup for debugging
     const version = context.extension.packageJSON.version;
@@ -1162,7 +1223,8 @@ async function activate(context) {
 
     if (config.get('fetchOnStartup', true) && !config.get('tokenOnlyMode', false)) {
         console.log('Claudemeter: Scheduling fetch on startup...');
-        setTimeout(async () => {
+        startupFetchTimer = setTimeout(async () => {
+            startupFetchTimer = null;
             // isManual=true on startup so a user with no token is offered
             // login, once per window per startup. With a token it just
             // fetches quietly.
@@ -1212,6 +1274,8 @@ async function deactivate() {
     localRefreshTimer = null;
     clearInterval(serviceStatusTimer);
     serviceStatusTimer = null;
+    clearTimeout(startupFetchTimer);
+    startupFetchTimer = null;
     clearTimeout(jsonlUpdateTimer);
     jsonlUpdateTimer = null;
     stopAwaitToken();

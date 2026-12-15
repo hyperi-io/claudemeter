@@ -12,7 +12,7 @@ import { describe, it, expect } from 'vitest';
 const { rotGradientT } = require('../../src/tk/thresholds');
 const { PROFILES } = require('../../src/tk/profiles');
 
-describe('rotGradientT — 1M window (max-20x, rot enabled)', () => {
+describe('rotGradientT - 1M window (max-20x, rot enabled)', () => {
     const profile = PROFILES['max-20x'];
     const window = 1_000_000;
     // rotLightTokens = 400_000; yellow threshold = 947_000.
@@ -53,7 +53,7 @@ describe('rotGradientT — 1M window (max-20x, rot enabled)', () => {
     });
 });
 
-describe('rotGradientT — rot disabled / defensive', () => {
+describe('rotGradientT - rot disabled / defensive', () => {
     it('pro 200K window → null mid-range (window-gated, <=200K)', () => {
         expect(rotGradientT(150_000, PROFILES.pro, 200_000)).toBeNull();
     });

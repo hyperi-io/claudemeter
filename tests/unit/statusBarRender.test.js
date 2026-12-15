@@ -5,7 +5,13 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 const vscode = require('vscode');
 const { createStatusBarItem, updateStatusBar, stopSpinner } = require('../../src/statusBar');
 const { processApiResponse, upgradeCachedUsage } = require('../../src/apiSchema');
-const { COMMANDS } = require('../../src/utils');
+const { COMMANDS, setSelfExtension } = require('../../src/utils');
+
+// Which host runs claudemeter in a remote window. No extension kind reads as the client.
+function setRemote(name, extensionKind) {
+    vscode._setRemoteName(name);
+    setSelfExtension(extensionKind ? { extensionKind } : null);
+}
 
 const PANEL_ORDER = ['label', 'spinner', 'happyHour', 'session', 'weekly', 'scoped0', 'scoped1', 'credits', 'tokens', 'compact'];
 
@@ -47,7 +53,7 @@ function authError(authReason) {
 }
 
 afterEach(() => {
-    vscode._setRemoteName(undefined);
+    setRemote(undefined);
     vi.useRealTimers();
 });
 
@@ -218,14 +224,36 @@ describe('compact mode follows the shared gauge helpers', () => {
         expect(panels.compact.color?.id).toBe('claudemeter.outageRed');
     });
 
-    it('uses the gauges.labels name for the context gauge', () => {
-        const panels = freshPanels({
-            'statusBar.displayMode': 'compact',
-            'gauges.labels': { tokens: { compact: 'Ctx' } },
-        });
+    it.each([
+        ['gauges.labels', { 'gauges.labels': { tokens: { compact: 'Ctx' } } }, 'Ctx-'],
+        ['gauges.definitions', { 'gauges.definitions': { tokens: { compactLabel: 'Cx' } } }, 'Cx-'],
+    ])('names the context gauge from %s', (_label, config, expected) => {
+        const panels = freshPanels({ 'statusBar.displayMode': 'compact', ...config });
         updateStatusBar(null, usage(), null, SESSION, null);
-        expect(panels.compact.text).toContain('Ctx-');
+        expect(panels.compact.text).toContain(expected);
         expect(panels.compact.text).not.toContain('Tk-');
+    });
+
+    it('names a separate panel from its gauges.definitions shortLabel', () => {
+        const panels = freshPanels({ 'gauges.definitions': { session: { shortLabel: 'S5' } } });
+        updateStatusBar(null, usage(), null, SESSION, null);
+        expect(panels.session.text.startsWith('S5 ')).toBe(true);
+    });
+
+    it('takes the colors.error custom hex', () => {
+        const panels = freshPanels({ 'statusBar.displayMode': 'compact', 'colors.error': '#ff00aa' });
+        updateStatusBar(null, usage({ usagePercent: 95 }), null, SESSION, null);
+        expect(panels.compact.color).toBe('#ff00aa');
+    });
+
+    it.each([
+        [{ session: true, weekly: false }, 95, 20, true],
+        [{ session: false, weekly: true }, 95, 20, false],
+        [{ session: false, weekly: true }, 10, 95, true],
+    ])('prefixes the warning icon only for a gauge whose icon is on: %j Se %i Wk %i -> %s', (perGauge, se, wk, shown) => {
+        const panels = freshPanels({ 'statusBar.displayMode': 'compact', 'statusBar.thresholdIcons': perGauge });
+        updateStatusBar(null, usage({ usagePercent: se, usagePercentWeek: wk }), null, SESSION, null);
+        expect(panels.compact.text.startsWith('$(warning) ')).toBe(shown);
     });
 });
 
@@ -251,7 +279,7 @@ describe('the tooltip follows the gauge settings the status bar uses', () => {
 
 describe('remote windows', () => {
     it('hide the Tk panel but keep the tooltip explanation', () => {
-        vscode._setRemoteName('ssh-remote');
+        setRemote('ssh-remote');
         const panels = freshPanels();
         updateStatusBar(null, usage(), null, null, null);
         expect(panels.tokens.visible).toBe(false);
@@ -259,14 +287,14 @@ describe('remote windows', () => {
     });
 
     it('drop the Tk placeholder from the compact panel', () => {
-        vscode._setRemoteName('ssh-remote');
+        setRemote('ssh-remote');
         const panels = freshPanels({ 'statusBar.displayMode': 'compact' });
         updateStatusBar(null, usage(), null, null, null);
         expect(panels.compact.text).not.toContain('Tk');
     });
 
     it('show Tk when claudemeter runs on the remote host itself', () => {
-        vscode._setRemoteName('ssh-remote', vscode.ExtensionKind.Workspace);
+        setRemote('ssh-remote', vscode.ExtensionKind.Workspace);
         const panels = freshPanels();
         updateStatusBar(null, usage(), null, SESSION, null);
         expect(panels.tokens.visible).toBe(true);
@@ -275,7 +303,7 @@ describe('remote windows', () => {
     });
 
     it('default to block bars, since the client OS drawing them is unknown', () => {
-        vscode._setRemoteName('ssh-remote', vscode.ExtensionKind.Workspace);
+        setRemote('ssh-remote', vscode.ExtensionKind.Workspace);
         const panels = freshPanels();
         updateStatusBar(null, usage(), null, SESSION, null);
         expect(panels.session.text).toContain('░');
@@ -283,7 +311,7 @@ describe('remote windows', () => {
     });
 
     it('keep an explicit usageFormat over the remote default', () => {
-        vscode._setRemoteName('ssh-remote', vscode.ExtensionKind.Workspace);
+        setRemote('ssh-remote', vscode.ExtensionKind.Workspace);
         const panels = freshPanels();
         vscode._setConfigInspectValues('statusBar.usageFormat', { globalValue: 'barCircle' });
         updateStatusBar(null, usage(), null, SESSION, null);
@@ -291,10 +319,30 @@ describe('remote windows', () => {
     });
 
     it('still hide Tk when running on the client of the remote window', () => {
-        vscode._setRemoteName('ssh-remote', vscode.ExtensionKind.UI);
+        setRemote('ssh-remote', vscode.ExtensionKind.UI);
         const panels = freshPanels();
         updateStatusBar(null, usage(), null, SESSION, null);
         expect(panels.tokens.visible).toBe(false);
+    });
+});
+
+describe('the rate link follows the registry the build came from', () => {
+    afterEach(() => setSelfExtension(null));
+
+    it.each([
+        ['hypersec', 'https://marketplace.visualstudio.com/items?itemName=hypersec.claudemeter&ssr=false#review-details'],
+        ['hyperi', 'https://open-vsx.org/extension/hyperi/claudemeter/reviews'],
+    ])('publisher %s links to %s', (publisher, url) => {
+        setSelfExtension({ packageJSON: { publisher, name: 'claudemeter', version: '1.0.0' } });
+        const panels = freshPanels();
+        updateStatusBar(null, usage(), null, SESSION, null);
+        expect(tip(panels.label)).toContain(`[rate](${url})`);
+    });
+
+    it('drops the rate link with no activation context', () => {
+        const panels = freshPanels();
+        updateStatusBar(null, usage(), null, SESSION, null);
+        expect(tip(panels.label)).not.toContain('[rate]');
     });
 });
 

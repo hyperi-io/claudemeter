@@ -9,10 +9,10 @@
 //  Copyright:    (c) 2026 HYPERI PTY LIMITED
 
 import { describe, it, expect } from 'vitest';
-const { getTkLevel } = require('../../src/tk/thresholds');
+const { getTkLevel, rotGradientT, compactPointFor, resolveCompactPoint } = require('../../src/tk/thresholds');
 const { PROFILES } = require('../../src/tk/profiles');
 
-describe('getTkLevel — 200K window (Pro / Unknown profiles)', () => {
+describe('getTkLevel - 200K window (Pro / Unknown profiles)', () => {
     const profile = PROFILES.pro;  // standard runway; rot cannot fire on a 200K window
     const window = 200_000;
 
@@ -46,7 +46,7 @@ describe('getTkLevel — 200K window (Pro / Unknown profiles)', () => {
     });
 });
 
-describe('getTkLevel — 1M window (Max profiles)', () => {
+describe('getTkLevel - 1M window (Max profiles)', () => {
     const profile = PROFILES['max-20x'];  // standard runway + rot
     const window = 1_000_000;
 
@@ -84,10 +84,58 @@ describe('getTkLevel — 1M window (Max profiles)', () => {
     });
 });
 
+// `auto` on a native-1M model: 400K window, trigger 367K, observed preTokens 366.7K-369.4K.
+describe('getTkLevel / compactPointFor - auto-compact window below the context window', () => {
+    const profile = PROFILES['max-20x'];
+    const window = 1_000_000;
+
+    it.each([
+        [400_000, null, 367_000],
+        [1_000_000, null, 967_000],
+        [1_000_000, 50, 500_000],
+        [400_000, 95, 367_000],
+    ])('window %i pct %s -> compacts at %i', (compactWindow, pct, expected) => {
+        expect(compactPointFor(profile, compactWindow, pct)).toBe(expected);
+    });
+
+    it.each([
+        [200_000, 'normal'],
+        [346_999, 'normal'],
+        [347_000, 'warning'],
+        [362_000, 'error'],
+        [380_000, 'error'],
+    ])('%i used on auto 400K -> %s', (used, level) => {
+        expect(getTkLevel(used, profile, window, compactPointFor(profile, 400_000))).toBe(level);
+    });
+
+    it('no rot gradient when compaction lands before the rot floor', () => {
+        expect(rotGradientT(300_000, profile, window, compactPointFor(profile, 400_000))).toBeNull();
+    });
+});
+
+// Raised-window cases from replaying real transcripts: sessions that went past 367K without compacting.
+describe('resolveCompactPoint', () => {
+    const profile = PROFILES['max-20x'];
+    const auto = { limit: 1_000_000, profile, compactWindow: 400_000, compactSource: 'auto' };
+
+    it.each([
+        ['below the trigger', { used: 300_000 }, 367_000, true, 'auto'],
+        ['first call past the trigger', { used: 366_000 + 40_000, prevUsed: 366_000 }, 367_000, true, 'auto'],
+        ['second call past the trigger is a raised window', { used: 380_000, prevUsed: 370_000 }, 967_000, false, 'auto'],
+        ['past the window by a reserve with no previous call', { used: 440_000 }, 967_000, false, 'auto'],
+        ['inside that margin with no previous call', { used: 420_000 }, 367_000, true, 'auto'],
+        ['previous call before a compact is not counted', { used: 380_000, prevUsed: null }, 367_000, true, 'auto'],
+        ['pct earlier than the window', { compactWindow: 1_000_000, compactPct: 50, used: 100_000 }, 500_000, true, 'pct'],
+        ['no auto-compact window', { compactWindow: null, used: 100_000 }, 967_000, false, 'auto'],
+    ])('%s', (_name, opts, compactAt, compactsEarly, source) => {
+        expect(resolveCompactPoint({ ...auto, ...opts })).toEqual({ compactAt, compactsEarly, compactSource: source });
+    });
+});
+
 // 500K is not a Claude Code tier - the resolver only returns KNOWN_CONTEXT_TIERS
 // values. It IS reachable through the claudemeter.tokenLimit user override, so
 // the resolver must behave sanely on a window between the tiers.
-describe('getTkLevel — non-tier window from a user override', () => {
+describe('getTkLevel - non-tier window from a user override', () => {
     const profile = PROFILES.enterprise;
     const window = 500_000;
 
@@ -108,7 +156,7 @@ describe('getTkLevel — non-tier window from a user override', () => {
     });
 });
 
-describe('getTkLevel — defensive', () => {
+describe('getTkLevel - defensive', () => {
     it('null profile → normal', () => {
         expect(getTkLevel(500_000, null, 1_000_000)).toBe('normal');
     });
@@ -122,7 +170,7 @@ describe('getTkLevel — defensive', () => {
     });
 });
 
-describe('getTkLevel — boundary inclusive (>=) at every threshold', () => {
+describe('getTkLevel - boundary inclusive (>=) at every threshold', () => {
     const profile = PROFILES['max-20x'];
     const window = 1_000_000;
 

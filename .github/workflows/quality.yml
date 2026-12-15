@@ -39,8 +39,8 @@ jobs:
       - name: Lint
         run: npm run lint
 
-      - name: Test
-        run: npm test
+      - name: Test with coverage floor
+        run: npm run test:coverage
 
       - name: Build
         run: npm run build

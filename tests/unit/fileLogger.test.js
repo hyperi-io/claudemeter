@@ -63,6 +63,7 @@ describe('FileLogger.trimIfNeeded', () => {
         expect(Buffer.byteLength(kept)).toBeLessThanOrEqual(logger.maxSizeBytes * 0.75);
         expect(kept.startsWith('2026-10-16T00:00:00.000Z line ')).toBe(true);
         expect(kept.endsWith('line 99999 é\n')).toBe(true);
+        expect(fs.readdirSync(dir).filter(n => n.endsWith('.trim'))).toEqual([]);
     });
 
     it('leaves a log under its cap alone', () => {
@@ -74,5 +75,19 @@ describe('FileLogger.trimIfNeeded', () => {
         logger.trimIfNeeded();
 
         expect(fs.readFileSync(logger.logFile, 'utf-8')).toBe('one\ntwo\n');
+    });
+});
+
+describe('FileLogger.isRepeat', () => {
+    const MIN = 60 * 1000;
+
+    it.each([
+        ['the same text a minute later', 'poll', 1 * MIN, true],
+        ['the same text six minutes later', 'poll', 6 * MIN, false],
+        ['different text a minute later', 'other', 1 * MIN, false],
+    ])('repeat check on %s', (_label, second, gap, dropped) => {
+        const logger = initFileLogger('/some/workspace');
+        expect(logger.isRepeat('poll', 0)).toBe(false);
+        expect(logger.isRepeat(second, gap)).toBe(dropped);
     });
 });

@@ -1,7 +1,7 @@
 // scripts/dev-token.js helpers, exercised without touching any real store.
 
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-const { kcWriteCommand, service, stashService, SECURITY_MAX_LINE } = require('../../scripts/dev-token');
+const { kcWriteCommand, restoreBlockers, service, stashService, SECURITY_MAX_LINE } = require('../../scripts/dev-token');
 const { keychainServiceName, KEYCHAIN_SERVICE } = require('../../src/tokenSource');
 
 const SECRET = '{"claudeAiOauth":{"accessToken":"sk-ant-oat01-fake","refreshToken":"rt-fake"}}';
@@ -51,5 +51,18 @@ describe('Keychain service names follow the config dir', () => {
         expect(service()).toBe(keychainServiceName());
         expect(service()).not.toBe(KEYCHAIN_SERVICE);
         expect(stashService()).toBe(`${keychainServiceName()}-claudemeter-stash`);
+    });
+});
+
+describe('restoreBlockers - a login made since the stash is kept', () => {
+    const stashed = { fileStash: true, keychainStash: true };
+    it.each([
+        ['no live login', { ...stashed, file: false, keychain: false }, false, 0],
+        ['a live file token', { ...stashed, file: true, keychain: false }, false, 1],
+        ['live file and Keychain tokens', { ...stashed, file: true, keychain: true }, false, 2],
+        ['live tokens with --force', { ...stashed, file: true, keychain: true }, true, 0],
+        ['a live token with no stash for that store', { fileStash: false, keychainStash: true, file: true, keychain: false }, false, 0],
+    ])('%s', (_label, s, force, count) => {
+        expect(restoreBlockers(s, force)).toHaveLength(count);
     });
 });

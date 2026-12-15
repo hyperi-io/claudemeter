@@ -356,7 +356,8 @@ describe('undoLastApply', () => {
         return {
             globalState: {
                 get: (k) => store[k],
-                update: async (k, v) => { store[k] = v; },
+                // VS Code JSON-clones what it stores, dropping undefined properties.
+                update: async (k, v) => { store[k] = v === undefined ? undefined : JSON.parse(JSON.stringify(v)); },
             },
             _store: store,
         };
@@ -379,15 +380,15 @@ describe('undoLastApply', () => {
     });
 
     it('unsets a key that was unset before the apply', async () => {
-        const context = fakeContext({ 'workbench.tips.enabled': undefined });
+        const context = fakeContext({ 'workbench.tips.enabled': { set: false, value: null } });
         await undoLastApply(context);
         expect(vscode._getWrittenValues()[0].value).toBeUndefined();
     });
 
     it('restores the host-restarting key last, as the apply does', async () => {
         const context = fakeContext({
-            'chat.disableAIFeatures': undefined,
-            'workbench.tips.enabled': undefined,
+            'chat.disableAIFeatures': { set: false, value: null },
+            'workbench.tips.enabled': { set: true, value: false },
         });
         await undoLastApply(context);
         const keys = vscode._getWrittenValues().map((w) => w.key);
@@ -407,6 +408,27 @@ describe('undoLastApply', () => {
         await undoLastApply(fakeContext(undefined));
         expect(vscode._getWrittenValues()).toEqual([]);
     });
+
+    it('reads a bare value recorded by an older release', async () => {
+        await undoLastApply(fakeContext({ 'workbench.tips.enabled': true }));
+        expect(vscode._getWrittenValues()[0].value).toBe(true);
+    });
+
+    it('clears the record before the host-restarting write', async () => {
+        const context = fakeContext({
+            'chat.disableAIFeatures': { set: false, value: null },
+            'workbench.tips.enabled': { set: true, value: false },
+        });
+        const update = context.globalState.update;
+        let writtenAtClear = null;
+        context.globalState.update = async (k, v) => {
+            if (v === undefined) writtenAtClear = vscode._getWrittenValues().map((w) => w.key);
+            return update(k, v);
+        };
+        await undoLastApply(context);
+        expect(writtenAtClear).toEqual(['workbench.tips.enabled']);
+        expect(vscode._getWrittenValues().map((w) => w.key)).toEqual(['workbench.tips.enabled', 'chat.disableAIFeatures']);
+    });
 });
 
 describe('Nopilot command - the deferred write against the report toast', () => {
@@ -421,7 +443,8 @@ describe('Nopilot command - the deferred write against the report toast', () => 
             subscriptions: [],
             globalState: {
                 get: (k) => store[k],
-                update: async (k, v) => { store[k] = v; },
+                // VS Code JSON-clones what it stores, dropping undefined properties.
+                update: async (k, v) => { store[k] = v === undefined ? undefined : JSON.parse(JSON.stringify(v)); },
             },
         };
     };

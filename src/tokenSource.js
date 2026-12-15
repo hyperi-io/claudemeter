@@ -73,11 +73,7 @@ function keychainServiceName() {
 // The single resolver for the Claude config dir; every other module defers to
 // it so the token and the identity read cannot land in different directories.
 // CLAUDE_CONFIG_DIR is Claude Code's own variable and relocates the store.
-//
-// Only that variable is honoured. An earlier revision also read a
-// CLAUDE_CONFIG_HOME test hook here, which let any environment that can set an
-// env var - a cloned repo's devcontainer, say - redirect the Bearer token read
-// at a file it supplies. Tests redirect through CLAUDE_CONFIG_DIR instead.
+// No other variable is read, so a cloned repo's devcontainer can't point the token read at its own file.
 // NFC-normalised because Claude Code normalises this value before both using
 // it as a path and hashing it into the Keychain service name. A decomposed
 // accent - what copying a path out of the shell on APFS gives you - would
@@ -93,7 +89,15 @@ function credentialsFilePath() {
 // The active auth-override env var name, or null. Used to explain the
 // no-token state ("you're on an API key, not subscription OAuth").
 function detectAuthOverride() {
-    return AUTH_OVERRIDE_ENV.find((k) => process.env[k]) || null;
+    return AUTH_OVERRIDE_ENV.find((k) => process.env[k]
+        && (k !== 'ANTHROPIC_API_KEY' || apiKeyApproved(process.env[k]))) || null;
+}
+
+// Interactive Claude Code uses ANTHROPIC_API_KEY only once approved, recorded as the key's last 20 characters.
+function apiKeyApproved(key) {
+    const { readClaudeConfig } = require('./claudeConfigReader');
+    const approved = readClaudeConfig()?.customApiKeyResponses?.approved;
+    return Array.isArray(approved) && approved.includes(key.trim().slice(-20));
 }
 
 // The parsed credentials file, or null when it is absent, unreadable or not a
@@ -132,16 +136,20 @@ function hasUsableToken(blob) {
 // Tiny TTL cache for the Keychain read only (the file read is cheap). Keeps
 // repeated readToken() calls in one cycle from each spawning `security`.
 const KEYCHAIN_TTL_MS = 2000;
-let keychainCache = null; // { blob, at }
+// A `security` call that timed out (a locked Keychain waiting on its prompt)
+// blocked the extension host for the whole timeout, so it is not retried soon.
+const KEYCHAIN_TIMEOUT_BACKOFF_MS = 60000;
+let keychainCache = null; // { blob, at, ttl }
 
 // macOS stores the blob in the login Keychain. Single execFile, no shell.
 // forceFresh skips the TTL cache (used by the post-rotation 401 re-read).
 function readFromKeychain(forceFresh = false) {
     if (process.platform !== 'darwin') return null;
-    if (!forceFresh && keychainCache && (Date.now() - keychainCache.at) < KEYCHAIN_TTL_MS) {
+    if (!forceFresh && keychainCache && (Date.now() - keychainCache.at) < keychainCache.ttl) {
         return keychainCache.blob;
     }
     let blob = null;
+    let ttl = KEYCHAIN_TTL_MS;
     try {
         const out = execFileSync(
             'security',
@@ -151,11 +159,12 @@ function readFromKeychain(forceFresh = false) {
             { encoding: 'utf-8', timeout: 5000, stdio: ['ignore', 'pipe', 'ignore'] },
         );
         blob = oauthBlob(JSON.parse(out));
-    } catch {
+    } catch (err) {
         // Absent, locked or malformed entry -> no token. Never log the error:
         // an execFileSync timeout carries .stdout, which is the token.
+        if (err?.code === 'ETIMEDOUT' || err?.signal) ttl = KEYCHAIN_TIMEOUT_BACKOFF_MS;
     }
-    keychainCache = { blob, at: Date.now() };
+    keychainCache = { blob, at: Date.now(), ttl };
     return blob;
 }
 
@@ -197,7 +206,7 @@ function chooseToken(fileTok, kcTok) {
 
 // Token read. Reads BOTH stores and picks the live/valid one (see chooseToken).
 // The file read is cheap and uncached; the Keychain read is null off macOS and
-// 2s-TTL-cached on macOS (pass { fresh: true } to bypass the TTL -- the 401
+// 2s-TTL-cached on macOS, 60s after a timeout (pass { fresh: true } to bypass the TTL -- the 401
 // re-read does). Returns:
 //   { ok: true, token, expiresAt, scopes, subscriptionType, rateLimitTier,
 //     source: 'file'|'keychain', expired: bool }

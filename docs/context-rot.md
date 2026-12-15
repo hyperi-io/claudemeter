@@ -105,13 +105,45 @@ comes from a profile or the window-gated default. Rot is gated on the window
 (over 200K), not the profile, so a 200K window never shows it. Still a judgement call.
 Revisit if real binned 4.8 data ever lands.
 
+## What sparked this - Opus 4.7 - May 2026
+
+> **Snapshot framing.** Claudemeter shipped the rot meter in direct
+> response to the Opus 4.7 multi-needle regression. The *specific
+> numbers below* will shift as model implementations improve, degrade,
+> or change - the meter itself stays useful because the *phenomenon*
+> (long-context quality degradation) is durable. Treat this section as
+> the spark and the historical reason, not a live spec.
+
+From Anthropic's own Opus 4.7 model card, MRCR v2 8-needle retrieval
+*at the time of this enhancement (May 2026)*. Different metric to the
+GraphWalks table above - the numbers do not compare. It stops at 4.7 because
+the 4.8 card dropped MRCR.
+
+| Context size | 4.6 (MRCR) | 4.7 (MRCR) |
+|--------------|------------|------------|
+| 256K         | 91.9%      | 59.2%      |
+| 1M           | 78.3%      | 32.2%      |
+
+I wrote articles on how great the Opus 4.6 1m achievement was for 4.6 on 1m
+with so little rot... only to have on egg on my face the very next release with
+ such a huge decline. I expect the costs were not acceptable for Anthropic. 
+
+Multi-needle recall - the realistic case when you're juggling several
+rules / files / constraints in one session - collapsed to roughly
+**half** of the 4.6 value at 256K, and to a **third** of it at 1M.
+Single-needle ("find this one thing") still scored ~89% at 1M on 4.7,
+but that's not how most real work uses the model.
+
+Anthropic's own model card conceded Opus 4.6 with 64k extended-thinking
+dominates 4.7 on long-context multi-needle retrieval.
+
 ## Read this before you re-run for 4.9
 
 The benchmark moved under us, which will bite you if you compare across cards:
 
 - The 4.6 card published both MRCR v2 8-needle and GraphWalks BFS.
 - The 4.7 card leaned on MRCR - that is where the original rot tiers came from
-  (MRCR 256K 91.9% -> 59.2%, 1M 78.3% -> 32.2%, across 4.6 -> 4.7).
+  (the MRCR table above).
 - The 4.8 card dropped MRCR completely. "MRCR" and "needle" appear zero times in
   244 pages. GraphWalks BFS is now the only dedicated long-context section.
 
@@ -134,7 +166,7 @@ directional, not gospel.
   the most likely first source of a mid-point (it bins to 400K/1M for some
   models) - check it first next time.
 - The 1M bin is filtered to API-reproducible problems. How does recall really
-  behave for prompts genuinely at the 1M ceiling versus the reported 68.1%?
+  behave for prompts right at the 1M ceiling versus the reported 68.1%?
 - 4.8 dropped MRCR. Is there any sound way to map GraphWalks BFS onto an
   MRCR-style recall % for continuity with the old tiers? If not, accept the
   break and re-baseline on GraphWalks.
@@ -180,7 +212,7 @@ Worth watching - no binned 4.8 long-context data yet:
 
 - The anchor numbers (4.8 85.9% / 68.1%, 4.7 76.9% / 40.3%, 4.6 61.1% / 16.3%)
   are solid - straight off the primary card text and tables.
-- There genuinely is no intermediate-bin data. That is a fact about what has
+- There is no intermediate-bin data. That is a fact about what has
   been published, not a gap in our search.
 - The tier positions are the soft part - interpolation between two points,
   biased by the CAG assumption. The direction is sound (later than 4.7), the

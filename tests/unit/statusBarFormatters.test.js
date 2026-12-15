@@ -10,7 +10,7 @@
 //   - formatTokensDisplayCompact (same three modes inside compact panel)
 //   - Edge cases: zero, unknown limit, very small, very large, thresholds
 
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect } from 'vitest';
 const {
     formatTokenCount,
     formatAsBar,
@@ -136,6 +136,31 @@ describe('formatAsBar', () => {
         expect(formatAsBar(100, 'barCircle', 3)).toBe('●●●');
         expect(formatAsBar(100, 'barCircle', 10)).toBe('●●●●●●●●●●');
     });
+
+    it.each([
+        [25, 36.7, '●○|○○○'],
+        [40, 36.7, '●●|○○○'],
+        [0, 20, '○|○○○○'],
+        [100, 50, '●●●|●●'],
+        [25, 5, '●○○○○'],
+        [25, 96.7, '●○○○○'],
+        [25, null, '●○○○○'],
+        [25, NaN, '●○○○○'],
+    ])('used %s%% with compact marker at %s%% -> %s', (percent, marker, expected) => {
+        expect(formatAsBar(percent, 'barCircle', 5, marker)).toBe(expected);
+    });
+});
+
+describe('formatTokensDisplay - compact marker', () => {
+    it.each([
+        ['barCircle', '●○|○○○ 1m'],
+        ['percent', '25% 1m'],
+    ])('%s carries the marker into the panel text -> %s', (usageFormat, expected) => {
+        expect(formatTokensDisplay({
+            display: 'limit', percent: 25, current: 250_000, limit: 1_000_000,
+            usageFormat, compactPercent: 36.7,
+        })).toBe(expected);
+    });
 });
 
 describe('BAR_STYLES', () => {
@@ -147,7 +172,7 @@ describe('BAR_STYLES', () => {
     });
 });
 
-describe('formatTokensDisplay — bar mode', () => {
+describe('formatTokensDisplay - bar mode', () => {
     // Default-panel rendering (not compact).
     // 'bar' mode replicates pre-2.3.0 behaviour: just the percent-as-bar.
     it('bar mode shows only the bar (no token count)', () => {
@@ -184,7 +209,7 @@ describe('formatTokensDisplay — bar mode', () => {
     });
 });
 
-describe('formatKCount — tokensDisplay modes', () => {
+describe('formatKCount - tokensDisplay modes', () => {
     // The tokensDisplay setting controls the numeric part of the Tk
     // indicator. 200K is STANDARD_LIMIT - the baseline everyone shares.
     // `limit` mode only shows the max when it's *extended* past 200K,
@@ -221,7 +246,7 @@ describe('formatKCount — tokensDisplay modes', () => {
         });
     });
 
-    describe('limit mode (max only, extended only) — NEW DEFAULT', () => {
+    describe('limit mode (max only, extended only), the default', () => {
         it('returns empty for 200K session (not extended)', () => {
             expect(formatKCount(100000, 200000, true, 'limit')).toBe('');
         });
@@ -265,7 +290,7 @@ describe('formatKCount — tokensDisplay modes', () => {
     });
 });
 
-describe('formatTokensDisplay — count mode', () => {
+describe('formatTokensDisplay - count mode', () => {
     // 'count' mode shows k-count with denominator when limit is known.
     it('count mode with known limit shows current/limit', () => {
         const result = formatTokensDisplay({
@@ -316,7 +341,7 @@ describe('formatTokensDisplay — count mode', () => {
     });
 });
 
-describe('formatTokensDisplay — both mode (default)', () => {
+describe('formatTokensDisplay - both mode (default)', () => {
     // 'both' mode shows bar AND k-count side by side.
     // Denominator rule: matches count-mode uniformly (include when known).
     it('both mode with known limit shows bar + count/limit', () => {
@@ -371,7 +396,7 @@ describe('formatTokensDisplay — both mode (default)', () => {
     });
 });
 
-describe('formatTokensDisplay — fallback and edge cases', () => {
+describe('formatTokensDisplay - fallback and edge cases', () => {
     it('defaults to limit mode when display is undefined (1M session)', () => {
         // limit mode shows max only when extended.
         // 1M > 200K threshold, so max renders as "1m".
@@ -396,7 +421,7 @@ describe('formatTokensDisplay — fallback and edge cases', () => {
         expect(result).toBe('●○○○○');
     });
 
-    it('treats unknown display value as limit (default) — shows max on 1M', () => {
+    it('treats unknown display value as limit (default) - shows max on 1M', () => {
         const result = formatTokensDisplay({
             display: 'weird',
             percent: 27,
@@ -409,7 +434,7 @@ describe('formatTokensDisplay — fallback and edge cases', () => {
     });
 });
 
-describe('formatTokensDisplayCompact — compact mode variants', () => {
+describe('formatTokensDisplayCompact - compact mode variants', () => {
     // Compact mode uses the `Tk-NN%` convention instead of a literal bar,
     // so the 'bar' label really means 'percentage'. The three modes are:
     //   bar    -> `Tk-36%`
@@ -511,7 +536,7 @@ describe('formatTokensDisplayCompact — compact mode variants', () => {
     });
 });
 
-describe('formatTokensDisplay — no data', () => {
+describe('formatTokensDisplay - no data', () => {
     it('bar mode with null percent returns empty bar', () => {
         const result = formatTokensDisplay({
             display: 'bar',
@@ -546,65 +571,5 @@ describe('formatTokensDisplay — no data', () => {
             usageFormat: 'barCircle',
         });
         expect(result).toBe('-');
-    });
-});
-
-describe('vscode mock — inspect / update / write-tracking', () => {
-    const vscode = require('vscode');
-
-    beforeEach(() => vscode._resetConfigValues());
-
-    it('inspect returns recorded values for a key', () => {
-        vscode._setConfigInspectValues('foo.bar', { globalValue: 42, defaultValue: 0 });
-        const cfg = vscode.workspace.getConfiguration();
-        expect(cfg.inspect('foo.bar')).toEqual({ globalValue: 42, defaultValue: 0 });
-    });
-
-    it('inspect returns an all-undefined record for an unregistered key', () => {
-        // Real VS Code always returns a record, so presence proves nothing -
-        // only defaultValue distinguishes a registered setting.
-        const cfg = vscode.workspace.getConfiguration();
-        const record = cfg.inspect('missing.key');
-        expect(record).toBeDefined();
-        expect(record.defaultValue).toBeUndefined();
-    });
-
-    it('update records writes for assertion', async () => {
-        const cfg = vscode.workspace.getConfiguration();
-        await cfg.update('a.b', 99, vscode.ConfigurationTarget.Global);
-        expect(vscode._getWrittenValues()).toEqual([
-            { key: 'a.b', value: 99, target: vscode.ConfigurationTarget.Global },
-        ]);
-    });
-
-    it('update with undefined value deletes the key', async () => {
-        vscode._setConfigValues({ 'x.y': 'old' });
-        const cfg = vscode.workspace.getConfiguration();
-        await cfg.update('x.y', undefined, vscode.ConfigurationTarget.Global);
-        expect(cfg.get('x.y', 'fallback')).toBe('fallback');
-    });
-
-    it('update mirrors writes back into get()', async () => {
-        const cfg = vscode.workspace.getConfiguration();
-        await cfg.update('p.q', 'new', vscode.ConfigurationTarget.Global);
-        expect(cfg.get('p.q', 'fallback')).toBe('new');
-    });
-
-    it('_resetConfigValues clears everything', async () => {
-        vscode._setConfigValues({ a: 1 });
-        vscode._setConfigInspectValues('b', { globalValue: 2 });
-        const cfg = vscode.workspace.getConfiguration();
-        await cfg.update('c', 3, vscode.ConfigurationTarget.Global);
-
-        vscode._resetConfigValues();
-        expect(cfg.get('a', null)).toBe(null);
-        expect(cfg.inspect('b').globalValue).toBeUndefined();
-        expect(vscode._getWrittenValues()).toEqual([]);
-    });
-
-    it('ConfigurationTarget enum has expected values', () => {
-        expect(vscode.ConfigurationTarget.Global).toBe(1);
-        expect(vscode.ConfigurationTarget.Workspace).toBe(2);
-        expect(vscode.ConfigurationTarget.WorkspaceFolder).toBe(3);
     });
 });

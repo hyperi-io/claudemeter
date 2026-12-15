@@ -105,6 +105,22 @@ describe('processOverageData', () => {
     });
 });
 
+describe('minor units follow the payload decimal places', () => {
+    it.each([
+        ['JPY with 0 places', 'JPY', 0, 5000, 5000],
+        ['USD with 2 places', 'USD', 2, 5000, 50],
+        ['no places given', 'USD', null, 5000, 50],
+        ['a nonsense place count', 'USD', -1, 5000, 50],
+    ])('%s', (_label, currency, places, amount, major) => {
+        const overage = processOverageData({
+            is_enabled: true, monthly_credit_limit: amount * 2, used_credits: amount, currency, decimal_places: places,
+        });
+        expect(overage.used).toBe(major);
+        expect(overage.percent).toBe(50);
+        expect(processPrepaidData({ remaining_credits: amount, currency, decimal_places: places }).balance).toBe(major);
+    });
+});
+
 describe('processPrepaidData', () => {
     it('returns null for null input', () => {
         expect(processPrepaidData(null)).toBeNull();

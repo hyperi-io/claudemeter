@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 const {
     parseModelId,
+    modelAtLeast,
     parseModelAlias,
     parseContextSuffix,
     getHighestDeclaredLimit,
@@ -71,44 +72,20 @@ describe('parseModelAlias', () => {
 });
 
 describe('parseModelId', () => {
-    it('parses standard opus 4.6', () => {
-        const result = parseModelId('claude-opus-4-6');
-        expect(result).toEqual({ family: 'opus', version: 4.6, contextLimit: 0, raw: 'claude-opus-4-6' });
-    });
-
-    it('parses standard sonnet 4.6', () => {
-        const result = parseModelId('claude-sonnet-4-6');
-        expect(result).toEqual({ family: 'sonnet', version: 4.6, contextLimit: 0, raw: 'claude-sonnet-4-6' });
-    });
-
-    it('parses haiku 4.5', () => {
-        const result = parseModelId('claude-haiku-4-5');
-        expect(result).toEqual({ family: 'haiku', version: 4.5, contextLimit: 0, raw: 'claude-haiku-4-5' });
-    });
-
-    it('parses model ID with date suffix', () => {
-        const result = parseModelId('claude-opus-4-6-20260301');
-        expect(result).toEqual({ family: 'opus', version: 4.6, contextLimit: 0, raw: 'claude-opus-4-6-20260301' });
-    });
-
-    it('parses [1m] suffix as 1M context', () => {
-        const result = parseModelId('claude-opus-4-6[1m]');
-        expect(result).toEqual({ family: 'opus', version: 4.6, contextLimit: 1000000, raw: 'claude-opus-4-6[1m]' });
-    });
-
-    it('parses [2m] suffix as 2M context', () => {
-        const result = parseModelId('claude-opus-4-6[2m]');
-        expect(result).toEqual({ family: 'opus', version: 4.6, contextLimit: 2000000, raw: 'claude-opus-4-6[2m]' });
-    });
-
-    it('parses [1m] suffix on sonnet', () => {
-        const result = parseModelId('claude-sonnet-4-6[1m]');
-        expect(result).toEqual({ family: 'sonnet', version: 4.6, contextLimit: 1000000, raw: 'claude-sonnet-4-6[1m]' });
-    });
-
-    it('parses [1m] suffix with date prefix', () => {
-        const result = parseModelId('claude-opus-4-6-20260301[1m]');
-        expect(result).toEqual({ family: 'opus', version: 4.6, contextLimit: 1000000, raw: 'claude-opus-4-6-20260301[1m]' });
+    it.each([
+        ['claude-opus-4-6', 'opus', 4, 6, 0],
+        ['claude-sonnet-4-6', 'sonnet', 4, 6, 0],
+        ['claude-haiku-4-5', 'haiku', 4, 5, 0],
+        ['claude-fable-5', 'fable', 5, 0, 0],
+        ['claude-opus-4-6-20260301', 'opus', 4, 6, 0],
+        ['claude-opus-4-6[1m]', 'opus', 4, 6, 1000000],
+        ['claude-opus-4-6[2m]', 'opus', 4, 6, 2000000],
+        ['claude-sonnet-4-6[1m]', 'sonnet', 4, 6, 1000000],
+        ['claude-opus-4-6-20260301[1m]', 'opus', 4, 6, 1000000],
+    ])('parses %s', (raw, family, major, minor, contextLimit) => {
+        expect(parseModelId(raw)).toEqual({
+            family, major, minor, version: minor ? Number(`${major}.${minor}`) : major, contextLimit, raw,
+        });
     });
 
     it('returns null for empty input', () => {
@@ -126,6 +103,20 @@ describe('parseModelId', () => {
         expect(parseModelId('gpt-4')).toBeNull();
         expect(parseModelId('claude-')).toBeNull();
         expect(parseModelId('random-string')).toBeNull();
+    });
+});
+
+describe('modelAtLeast', () => {
+    it.each([
+        ['claude-opus-4-10', 4.6, true],
+        ['claude-opus-4-6', 4.6, true],
+        ['claude-opus-4-5', 4.6, false],
+        ['claude-fable-5', 5, true],
+        ['claude-haiku-5-5-20260301', 5.5, true],
+        ['claude-haiku-4-5', 5.5, false],
+        ['gpt-5', 4.6, false],
+    ])('%s at least %s: %s', (id, min, expected) => {
+        expect(modelAtLeast(parseModelId(id), min)).toBe(expected);
     });
 });
 

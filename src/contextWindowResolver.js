@@ -47,8 +47,9 @@
 // ~/.claude.json oauthAccount (current builds write the capability token
 // verbatim, e.g. "claude_max" - the only local signal on macOS, where
 // .credentials.json does not exist, #51), then the legacy `subscriptionType`
-// field from ~/.claude/.credentials.json for older builds. `capabilities` is
-// the same vocabulary from a live endpoint; nothing supplies one today.
+// field from ~/.claude/.credentials.json for older builds.
+
+const { parseModelId, modelAtLeast } = require('./modelContextWindows');
 
 const STANDARD_LIMIT = 200000;
 
@@ -111,8 +112,14 @@ const CONTEXT_WINDOW_RULES = [
         creditsRequiredPlans: ['claude_pro', 'claude_max', 'claude_team'],
         source: 'rule:sonnet-4.6+',
     },
-    // Deliberately no rule for Haiku: Anthropic has never offered extended
-    // context on it. Falls through to STANDARD_LIMIT.
+    // 1M on Haiku 5.5+ on every plan. Earlier Haiku falls through to
+    // STANDARD_LIMIT. Source: code.claude.com/docs/en/model-config.
+    {
+        family: 'haiku',
+        minVersion: 5.5,
+        limit: 1_000_000,
+        source: 'rule:haiku-5.5+',
+    },
 ];
 
 // Snap an observed-token count to the smallest known tier that
@@ -140,27 +147,6 @@ function snapToNextKnownTier(observed) {
     return KNOWN_CONTEXT_TIERS[KNOWN_CONTEXT_TIERS.length - 1];
 }
 
-// Parse a model ID into family + numeric version so the rule
-// table's minVersion comparison is numeric (so 4.7, 5.0, 5.1
-// all satisfy `>= 4.6` automatically).
-//
-// Accepts: "claude-opus-4-6", "claude-opus-4-6-20260301",
-//          "claude-opus-4-6[1m]", "claude-opus-4-6-20260301[1m]"
-// Returns: {family, version} or null
-function parseFamilyAndVersion(modelId) {
-    if (!modelId || typeof modelId !== 'string') return null;
-    // Strip any [Nm]/[Nk] suffix before matching.
-    const stripped = modelId.replace(/\[\d+[mk]\]$/, '');
-    // minor OPTIONAL for every family. claude-fable-5 -> 5.0, opus-4-6 -> 4.6.
-    // (?!\d) keeps a trailing date out of the minor.
-    const match = stripped.match(/^claude-([a-z]+)-(\d+)(?:-(\d{1,2})(?!\d))?/);
-    if (!match) return null;
-    return {
-        family: match[1],
-        version: match[3] ? parseFloat(`${match[2]}.${match[3]}`) : parseFloat(match[2]),
-    };
-}
-
 // Find the first rule in CONTEXT_WINDOW_RULES whose (family, minVersion)
 // matches one of the caller's detected model IDs and whose credits caveat is
 // not blocking. Returns {limit, source} on match, or null otherwise.
@@ -178,7 +164,7 @@ function matchRuleTable(modelIds, { planTokens = [], creditsEnabled = null } = {
     if (!Array.isArray(modelIds) || modelIds.length === 0) return null;
 
     const parsed = modelIds
-        .map(parseFamilyAndVersion)
+        .map(parseModelId)
         .filter(Boolean);
     if (parsed.length === 0) return null;
 
@@ -186,7 +172,7 @@ function matchRuleTable(modelIds, { planTokens = [], creditsEnabled = null } = {
 
     for (const rule of CONTEXT_WINDOW_RULES) {
         const modelMatch = parsed.some(
-            m => m.family === rule.family && m.version >= rule.minVersion
+            m => m.family === rule.family && modelAtLeast(m, rule.minVersion)
         );
         if (!modelMatch) continue;
         if (creditsEnabled === false && Array.isArray(rule.creditsRequiredPlans)
@@ -233,7 +219,6 @@ function subscriptionTypeToCapability(subscriptionType) {
 //   userOverride       - from claudemeter.tokenLimit setting; 0 = none
 //   aliasDeclaredLimit - from parseModelAlias(claudeCode.selectedModel); 0 = none
 //   jsonlDeclaredLimit - from getHighestDeclaredLimit(modelIds); 0 = none
-//   capabilities       - live org capabilities array; always null today
 //   organizationType   - local ~/.claude.json oauthAccount.organizationType,
 //                        a verbatim capability token ("claude_max"); null if unavailable
 //   subscriptionType   - local .credentials.json subscriptionType (legacy builds); null if unavailable
@@ -249,7 +234,6 @@ function resolveContextWindow(input = {}) {
         userOverride = 0,
         aliasDeclaredLimit = 0,
         jsonlDeclaredLimit = 0,
-        capabilities = null,
         organizationType = null,
         subscriptionType = null,
         creditsEnabled = null,
@@ -286,17 +270,12 @@ function resolveContextWindow(input = {}) {
         };
     }
 
-    // 4. Rule table match on the session's model. The plan tokens are
-    // gathered from every source that has one - live capabilities, then
-    // oauthAccount.organizationType (the only local signal on macOS, #51),
-    // then the legacy subscriptionType of older builds - and are used solely
-    // to evaluate a rule's credits caveat.
+    // 4. Rule table match on the session's model. The plan tokens come from
+    // oauthAccount.organizationType (the only local signal on macOS, #51)
+    // and the subscriptionType of older builds, and are used solely to
+    // evaluate a rule's credits caveat.
     const planTokens = [];
-    if (Array.isArray(capabilities)) {
-        planTokens.push(...capabilities.filter(c => typeof c === 'string'));
-    }
-    if (organizationType && typeof organizationType === 'string'
-        && !planTokens.includes(organizationType)) {
+    if (organizationType && typeof organizationType === 'string') {
         planTokens.push(organizationType);
     }
     const legacyCap = subscriptionTypeToCapability(subscriptionType);

@@ -31,7 +31,7 @@ describe('DEFAULT_PEAK_WINDOW', () => {
     });
 });
 
-describe('isHappyHour — default window, PDT', () => {
+describe('isHappyHour - default window, PDT', () => {
     // 2026-04-15 Wed PDT; LA is UTC-7
     it('returns false during LA morning peak (Wed 08:00 LA = 15:00 UTC)', () => {
         expect(isHappyHour(utc('2026-04-15T15:00:00Z'), DEFAULT_PEAK_WINDOW)).toBe(false);
@@ -64,7 +64,7 @@ describe('isHappyHour — default window, PDT', () => {
     });
 });
 
-describe('isHappyHour — default window, PST (winter)', () => {
+describe('isHappyHour - default window, PST (winter)', () => {
     // 2026-01-15 Thu PST; LA is UTC-8
     it('returns false during peak (Thu 08:00 LA = 16:00 UTC)', () => {
         expect(isHappyHour(utc('2026-01-15T16:00:00Z'), DEFAULT_PEAK_WINDOW)).toBe(false);
@@ -75,7 +75,7 @@ describe('isHappyHour — default window, PST (winter)', () => {
     });
 });
 
-describe('isHappyHour — weekends always happy hour', () => {
+describe('isHappyHour - weekends always happy hour', () => {
     it('Saturday in the middle of what would be peak', () => {
         // 2026-04-18 is Saturday. 08:00 LA PDT = 15:00 UTC
         expect(isHappyHour(utc('2026-04-18T15:00:00Z'), DEFAULT_PEAK_WINDOW)).toBe(true);
@@ -86,7 +86,7 @@ describe('isHappyHour — weekends always happy hour', () => {
     });
 });
 
-describe('isHappyHour — inverted custom window', () => {
+describe('isHappyHour - inverted custom window', () => {
     const inverted = { days: [0, 6], start: '09:00', end: '17:00', tz: 'America/Los_Angeles' };
 
     it('weekend peak: Sat 12:00 LA off-peak? no, it is peak', () => {
@@ -100,7 +100,23 @@ describe('isHappyHour — inverted custom window', () => {
     });
 });
 
-describe('isHappyHour — non-LA tz (Sydney)', () => {
+describe('isHappyHour - overnight window belongs to its start day', () => {
+    const overnight = { days: [1, 2, 3, 4, 5], start: '22:00', end: '06:00', tz: 'Australia/Sydney' };
+
+    it.each([
+        ['Wed 23:00 AEST', '2026-04-15T13:00:00Z', false],
+        ['Thu 03:00 AEST, started Wed', '2026-04-15T17:00:00Z', false],
+        ['Wed 12:00 AEST', '2026-04-15T02:00:00Z', true],
+        ['Thu 06:00 AEST, the end', '2026-04-15T20:00:00Z', true],
+        ['Sat 03:00 AEST, started Fri', '2026-04-17T17:00:00Z', false],
+        ['Sat 23:00 AEST', '2026-04-18T13:00:00Z', true],
+        ['Mon 03:00 AEST, Sun not a peak day', '2026-04-19T17:00:00Z', true],
+    ])('%s -> happy %s', (_label, at, happy) => {
+        expect(isHappyHour(utc(at), overnight)).toBe(happy);
+    });
+});
+
+describe('isHappyHour - non-LA tz (Sydney)', () => {
     const sydney = { days: [1, 2, 3, 4, 5], start: '09:00', end: '17:00', tz: 'Australia/Sydney' };
 
     it('Sydney Wed 12:00 AEST (UTC+10) = 02:00 UTC → peak', () => {

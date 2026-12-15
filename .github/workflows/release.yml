@@ -71,7 +71,8 @@ jobs:
         id: semantic
         uses: cycjimmy/semantic-release-action@b12c8f6015dc215fe37bc154d4ad456dd3833c90 # v6
         with:
-          semantic_version: 25
+          # Exact pin: the action installs this at run time, in a job holding a write token.
+          semantic_version: 25.0.9
           extra_plugins: |
             @semantic-release/changelog@6.0.3
             @semantic-release/git@10.0.1
@@ -86,6 +87,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      id-token: write
 
     steps:
       - name: Generate GitHub App Token
@@ -125,7 +127,7 @@ jobs:
       - name: Get VSIX filename
         id: vsix
         run: |
-          VSIX_FILE=$(ls *.vsix | head -1)
+          VSIX_FILE=$(find . -maxdepth 1 -name '*.vsix' -printf '%f\n' | head -1)
           echo "filename=$VSIX_FILE" >> "$GITHUB_OUTPUT"
           echo "Built: $VSIX_FILE"
 
@@ -156,6 +158,21 @@ jobs:
           VSCE_PAT: ${{ secrets.VSCE_PAT }}
           VSIX_FILE: ${{ steps.vsix.outputs.filename }}
         run: npx @vscode/vsce publish --packagePath "$VSIX_FILE"
+
+      - name: Publish to Open VSX
+        # The registry VSCodium, Cursor, Windsurf, Gitpod and code-server install from.
+        # Trusted publishing: the job's OIDC token buys a short-lived publish token, so no
+        # secret is stored. Runs once the trusted publisher is registered on open-vsx.org.
+        # The Open VSX namespace is hyperi. hypersec stays the Marketplace publisher ID
+        # because a Marketplace publisher can't be renamed.
+        if: vars.OPENVSX_PUBLISH == 'true'
+        env:
+          OPENVSX_FILE: openvsx/claudemeter-hyperi.vsix
+        run: |
+          npm pkg set publisher=hyperi
+          mkdir -p openvsx
+          npm run package -- --out "$OPENVSX_FILE"
+          npx --no-install ovsx publish --trusted-publishing --packagePath "$OPENVSX_FILE"
 
       - name: Summary
         env:

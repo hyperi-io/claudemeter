@@ -102,7 +102,7 @@ function rgb8ToHex(r, g, b) {
 function lerpHexOklab(hexA, hexB, t) {
     const a = hexToRgb8(hexA);
     const b = hexToRgb8(hexB);
-    if (!a || !b) return hexA;
+    if (!a || !b || Number.isNaN(t)) return hexA;
 
     const clampedT = t <= 0 ? 0 : t >= 1 ? 1 : t;
 

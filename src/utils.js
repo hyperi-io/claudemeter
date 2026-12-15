@@ -25,10 +25,7 @@ const COMMANDS = {
     OPEN_SETTINGS: 'claudemeter.openSettings',
     START_SESSION: 'claudemeter.startNewSession',
     SHOW_DEBUG: 'claudemeter.showDebug',
-    // Launches `claude auth login` in a terminal when no OAuth token is
-    // found. Replaced the old browser-login / paste-cookie / resync
-    // commands -- claudemeter no longer owns a session, it tracks Claude
-    // Code's token.
+    // Runs `claude auth login` in a terminal.
     LOGIN_CLI: 'claudemeter.login',
     DUMP_STATE: 'claudemeter.dumpState',
     SIMULATE_STATUS: 'claudemeter.simulateStatus',
@@ -110,21 +107,24 @@ function escapeRegExp(value) {
     return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
+const REPEAT_QUIET_MS = 5 * 60 * 1000;
+const REPEAT_MEMORY = 1000;
+
 class FileLogger {
     constructor(workspacePath = null) {
         this.workspacePath = workspacePath;
         this.instanceId = this.generateInstanceId(workspacePath);
         this.logFile = this.getLogFilePath();
         this.maxSizeBytes = this.getMaxSizeBytes();
+        this.lastSeen = new Map();
     }
 
     getLogFilePath() {
         const config = vscode.workspace.getConfiguration(CONFIG_NAMESPACE);
         const customPath = config.get('debugLogFile', '');
         if (customPath && customPath.trim()) {
-            // Expand ~ to home directory
             let expandedPath = customPath.trim();
-            if (expandedPath.startsWith('~/')) {
+            if (/^~[\\/]/.test(expandedPath)) {
                 expandedPath = path.join(os.homedir(), expandedPath.slice(2));
             }
             return expandedPath;
@@ -165,19 +165,35 @@ class FileLogger {
                 } finally {
                     fs.closeSync(fd);
                 }
-                // Drop the partial line the cut landed in.
+                // Drop the partial line the cut landed in. The rename means a
+                // window appending meanwhile never meets a truncated file.
                 const kept = tail.subarray(tail.indexOf(0x0a) + 1, bytesRead);
-                fs.writeFileSync(this.logFile, kept);
+                const tmp = `${this.logFile}.${process.pid}.trim`;
+                fs.writeFileSync(tmp, kept, { mode: 0o600 });
+                fs.renameSync(tmp, this.logFile);
             }
         } catch (e) {
             // Ignore trim errors
         }
     }
 
+    // Every window polls every few seconds and they share one capped file, so an
+    // exact repeat inside REPEAT_QUIET_MS is dropped to keep hours, not minutes.
+    isRepeat(text, now) {
+        const last = this.lastSeen.get(text);
+        if (last !== undefined && now - last < REPEAT_QUIET_MS) return true;
+        if (this.lastSeen.size >= REPEAT_MEMORY) this.lastSeen.clear();
+        this.lastSeen.set(text, now);
+        return false;
+    }
+
     log(message) {
         if (!isDebugEnabled()) return;
 
         try {
+            const text = scrubHome(message);
+            if (this.isRepeat(text, Date.now())) return;
+
             // Owner-only modes apply on create alone: debugLogFile can point at
             // an existing file whose permissions are the user's business.
             const dir = path.dirname(this.logFile);
@@ -188,7 +204,7 @@ class FileLogger {
             this.trimIfNeeded();
 
             const timestamp = new Date().toISOString();
-            const line = `${timestamp} ${this.instanceId} ${scrubHome(message)}\n`;
+            const line = `${timestamp} ${this.instanceId} ${text}\n`;
             fs.appendFileSync(this.logFile, line, { mode: 0o600 });
         } catch (e) {
             // Silently ignore write errors to avoid blocking
@@ -264,11 +280,6 @@ function sleep(ms) {
 // Accepts an optional `ctx` object with any of these pre-fetched signals:
 //   modelIds         - array of model IDs from JSONL (e.g. from claudeDataLoader)
 //   observedFloor    - max cache_read tokens observed (e.g. highestCacheRead)
-//   capabilities     - live org capabilities array, when a caller has one.
-//                      The OAuth /profile payload does not expose this, so it
-//                      is currently always null and the resolver leans on
-//                      subscriptionType + the s1m-access cache instead. Kept
-//                      in the signature in case a future signal supplies it.
 //   organizationType - verbatim plan token ('claude_max') from
 //                      ~/.claude.json oauthAccount, when a caller has one
 //   subscriptionType - subscriptionType ('max'/'pro') from the token/profile
@@ -321,8 +332,8 @@ function resolveTokenLimit(ctx = {}) {
         }
     }
 
-    // Local plan fallbacks (used when live capabilities aren't
-    // available - tokenOnlyMode, pre-first-fetch, offline).
+    // Local plan signals, the only ones in tokenOnlyMode, before the first
+    // fetch and offline.
     // organizationType from ~/.claude.json oauthAccount is the primary
     // local signal - on macOS .credentials.json does not exist, so the
     // legacy subscriptionType below is never readable there (#51).
@@ -362,7 +373,6 @@ function resolveTokenLimit(ctx = {}) {
         userOverride,
         aliasDeclaredLimit,
         jsonlDeclaredLimit,
-        capabilities: ctx.capabilities || null,
         organizationType,
         subscriptionType,
         creditsEnabled,
@@ -497,12 +507,34 @@ function formatCompact(value) {
 function clientSideRemoteName() {
     const remote = vscode.env.remoteName;
     if (!remote) return null;
-    const kind = vscode.extensions.getExtension('HyperSec.claudemeter')?.extensionKind;
-    return kind === vscode.ExtensionKind.Workspace ? null : remote;
+    return selfExtension?.extensionKind === vscode.ExtensionKind.Workspace ? null : remote;
+}
+
+// The Marketplace build ships as hypersec and the Open VSX build as hyperi, so the
+// extension id differs by registry and is read from the activation context.
+let selfExtension = null;
+
+function setSelfExtension(extension) {
+    selfExtension = extension;
+}
+
+function getSelfExtension() {
+    return selfExtension;
+}
+
+// hypersec is the Marketplace publisher ID. Every other publisher is an Open VSX build.
+function reviewUrl(publisher, name) {
+    if (!publisher || !name) return '';
+    return publisher === 'hypersec'
+        ? `https://marketplace.visualstudio.com/items?itemName=${publisher}.${name}&ssr=false#review-details`
+        : `https://open-vsx.org/extension/${publisher}/${name}/reviews`;
 }
 
 module.exports = {
     clientSideRemoteName,
+    setSelfExtension,
+    getSelfExtension,
+    reviewUrl,
     CONFIG_NAMESPACE,
     COMMANDS,
     plural,

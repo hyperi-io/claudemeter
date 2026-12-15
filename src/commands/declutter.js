@@ -93,8 +93,7 @@ async function applyWrites(config, writes) {
     const written = [];
     const skipped = [];
     const shadowed = [];
-    // Prior user-scope value per key, so an apply is reversible. undefined
-    // means the key was unset, and undo restores that by unsetting it again.
+    // Prior user-scope value per key, so an apply is reversible.
     const priors = {};
     for (const { key, target } of writes) {
         if (!isDeclared(config, key)) {
@@ -102,7 +101,7 @@ async function applyWrites(config, writes) {
             fileLog(`Nopilot: skipped ${key} - not declared by this build`);
             continue;
         }
-        priors[key] = config.inspect(key).globalValue;
+        priors[key] = priorOf(config, key);
         await config.update(key, target, vscode.ConfigurationTarget.Global);
         if (isShadowed(key, target)) {
             shadowed.push(key);
@@ -142,8 +141,23 @@ async function actOnReport(choice) {
     }
 }
 
-// Restore every key to the user-scope value it held before the last apply.
-// undefined restores "unset", which is what config.update(key, undefined) does.
+// globalState JSON-clones what it stores, which drops an undefined value, so
+// an unset key is recorded as {set: false}.
+function priorOf(config, key) {
+    const value = config.inspect(key).globalValue;
+    return value === undefined ? { set: false, value: null } : { set: true, value };
+}
+
+// The value to restore: undefined unsets the key. A bare value is a record from an older release.
+function restoreValue(prior) {
+    const wrapped = prior !== null && typeof prior === 'object' && !Array.isArray(prior)
+        && Object.keys(prior).length === 2 && 'set' in prior && 'value' in prior;
+    if (!wrapped) return prior;
+    return prior.set ? prior.value : undefined;
+}
+
+// Restore every key to the user-scope value it held before the first apply
+// since the last undo.
 async function undoLastApply(context) {
     const priors = context.globalState.get(PRIORS_KEY);
     if (!priors || Object.keys(priors).length === 0) {
@@ -152,16 +166,20 @@ async function undoLastApply(context) {
     }
     const config = rootConfig();
     const keys = Object.keys(priors);
-    // Same teardown constraint as the apply: the host-restarting key goes last.
-    keys.sort((a, b) => (WRITE_LAST.includes(a) ? 1 : 0) - (WRITE_LAST.includes(b) ? 1 : 0));
-    for (const key of keys) {
-        await config.update(key, priors[key], vscode.ConfigurationTarget.Global);
-        fileLog(`Nopilot: undo restored ${key}=${JSON.stringify(priors[key])}`);
-    }
+    // Same teardown constraint as the apply: the host-restarting key goes last,
+    // after the record is cleared, since that write may end this command.
+    const last = keys.filter((k) => WRITE_LAST.includes(k));
+    const restore = async (key) => {
+        const value = restoreValue(priors[key]);
+        await config.update(key, value, vscode.ConfigurationTarget.Global);
+        fileLog(`Nopilot: undo restored ${key}=${JSON.stringify(value)}`);
+    };
+    for (const key of keys.filter((k) => !last.includes(k))) await restore(key);
     await context.globalState.update(PRIORS_KEY, undefined);
     vscode.window.showInformationMessage(
         `Nopilot: restored ${plural(keys.length, 'setting')} to their previous values.`
     );
+    for (const key of last) await restore(key);
 }
 
 // Keys the user has already set at their own scope to something other than our
@@ -221,11 +239,12 @@ async function runNopilot(context, onChanged) {
 
     // Priors are recorded before the deferred writes, since the host teardown
     // may end this command mid-flight.
+    // A record left by an earlier apply keeps its priors, the values before Nopilot first ran.
     const priors = { ...result.priors };
     for (const { key } of deferred) {
-        if (isDeclared(config, key)) priors[key] = config.inspect(key).globalValue;
+        if (isDeclared(config, key)) priors[key] = priorOf(config, key);
     }
-    await context.globalState.update(PRIORS_KEY, priors);
+    await context.globalState.update(PRIORS_KEY, { ...priors, ...context.globalState.get(PRIORS_KEY) });
 
     // Shown before the deferred writes, which may end this command, but acted
     // on after them so Reload and Undo both see every write in place.

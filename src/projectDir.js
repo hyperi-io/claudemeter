@@ -13,11 +13,8 @@
 //   2. RESOLUTION - find it on disk. Derived name first, then match the cwd
 //                   Claude Code recorded inside its own transcripts.
 //
-// Layer 2 exists because layer 1 guesses at someone else's internals.
-// Enumerating the characters to replace instead of applying the rule cost us
-// four rounds of the same bug - drive-letter colon, spaces (#43), underscores
-// (#52), non-ASCII (#53). A miss blanks Tk for the whole window while Se/Wk
-// keep working, so it reads as a display bug rather than a path bug.
+// Layer 1 guesses at Claude Code's naming and has missed on spaces (#43), underscores (#52) and non-ASCII (#53).
+// A miss blanks Tk while Se/Wk keep working, so it reads as a display bug.
 
 const fs = require('fs').promises;
 const path = require('path');

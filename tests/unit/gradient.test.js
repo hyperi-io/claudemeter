@@ -19,7 +19,7 @@ function rgb(hex) {
 const WHITE_BLUE_A = '#eef5fc';
 const WHITE_BLUE_B = '#163a63';
 
-describe('lerpHexOklab — endpoints and clamping', () => {
+describe('lerpHexOklab - endpoints and clamping', () => {
     it('t=0 returns the start colour exactly', () => {
         expect(lerpHexOklab(WHITE_BLUE_A, WHITE_BLUE_B, 0)).toBe(WHITE_BLUE_A);
     });
@@ -36,12 +36,16 @@ describe('lerpHexOklab — endpoints and clamping', () => {
         expect(lerpHexOklab(WHITE_BLUE_A, WHITE_BLUE_B, 9)).toBe(WHITE_BLUE_B);
     });
 
+    it('t=NaN returns the start colour, not #NaNNaN', () => {
+        expect(lerpHexOklab(WHITE_BLUE_A, WHITE_BLUE_B, NaN)).toBe(WHITE_BLUE_A);
+    });
+
     it('always emits a valid #rrggbb string', () => {
         expect(lerpHexOklab(WHITE_BLUE_A, WHITE_BLUE_B, 0.37)).toMatch(/^#[0-9a-f]{6}$/);
     });
 });
 
-describe('lerpHexOklab — malformed input', () => {
+describe('lerpHexOklab - malformed input', () => {
     it('falls back to hexA when hexB is junk', () => {
         expect(lerpHexOklab(WHITE_BLUE_A, 'nope', 0.5)).toBe(WHITE_BLUE_A);
     });
@@ -51,7 +55,7 @@ describe('lerpHexOklab — malformed input', () => {
     });
 });
 
-describe('lerpHexOklab — white→blue stays blue (no pink, no grey)', () => {
+describe('lerpHexOklab - white→blue stays blue (no pink, no grey)', () => {
     // The reason we use OKLab: HSL inserts pink, naive sRGB inserts grey.
     // Across the whole ramp blue must dominate (b highest) and the colour
     // must not collapse toward neutral grey (channels not all near-equal).
@@ -69,7 +73,7 @@ describe('lerpHexOklab — white→blue stays blue (no pink, no grey)', () => {
     });
 });
 
-describe('lerpHexOklab — gamma sanity', () => {
+describe('lerpHexOklab - gamma sanity', () => {
     it('red→green midpoint is bright, not the muddy #808000 of naive sRGB', () => {
         const { r, g, b } = rgb(lerpHexOklab('#ff0000', '#00ff00', 0.5));
         // naive sRGB gives r=g=128; gamma-correct interpolation lifts both.

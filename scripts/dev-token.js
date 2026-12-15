@@ -11,7 +11,7 @@
  *
  *   node scripts/dev-token.js status    # is a token present? is one stashed?
  *   node scripts/dev-token.js stash     # back up + remove -> not-logged-in
- *   node scripts/dev-token.js restore    # put the stashed token back
+ *   node scripts/dev-token.js restore    # put the stashed token back (--force replaces a newer login)
  *
  * npm run token:status | token:stash | token:restore
  *
@@ -58,9 +58,7 @@ function stashFile() {
     return credFile() + '.claudemeter-stash';
 }
 
-// Claudemeter's own config dir (distinct from Claude's ~/.claude). Mirrors
-// getConfigDir() in src/utils.js - can't import it here because src/utils.js
-// requires 'vscode', absent in a plain node script. Keep in sync if that moves.
+// Copy of getClaudemeterConfigDir() in src/utils.js, which can't load outside VS Code.
 function claudemeterConfigDir() {
     if (process.platform === 'win32') {
         return path.join(process.env.APPDATA || path.join(os.homedir(), 'AppData', 'Roaming'), 'claudemeter');
@@ -70,26 +68,24 @@ function claudemeterConfigDir() {
     }
     return path.join(process.env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config'), 'claudemeter');
 }
-function usageCacheFile() {
-    return path.join(claudemeterConfigDir(), 'usage-cache.json');
+function usageCacheFiles() {
+    return ['usage-cache-v2.json', 'usage-cache.json', 'usage-fetch-gate.json'].map(f => path.join(claudemeterConfigDir(), f));
 }
 
 // Drop the shared usage cache so the next fetch is forced live instead of
 // serving the pre-stash numbers. Returns true if a cache was actually removed.
 function clearUsageCache() {
-    const f = usageCacheFile();
-    if (fs.existsSync(f)) {
-        fs.rmSync(f);
-        return true;
-    }
-    return false;
+    const found = usageCacheFiles().filter(f => fs.existsSync(f));
+    for (const f of found) fs.rmSync(f);
+    return found.length > 0;
 }
 
 // --- Keychain helpers (macOS) ------------------------------------------------
 function kcRead(service) {
     try {
+        // `security -w` ends the secret with a newline that is not part of it.
         return execFileSync('security', ['find-generic-password', '-s', service, '-w'],
-            { encoding: 'utf-8', stdio: ['ignore', 'pipe', 'ignore'] });
+            { encoding: 'utf-8', stdio: ['ignore', 'pipe', 'ignore'] }).replace(/\n$/, '');
     } catch {
         return null; // not present
     }
@@ -154,7 +150,8 @@ function cmdStatus() {
     if (isMac) console.log(`token (keychain): ${s.keychain ? 'present' : '-'}   service "${service()}"`);
     console.log(`stashed (file) : ${s.fileStash ? 'yes' : '-'}`);
     if (isMac) console.log(`stashed (keychn): ${s.keychainStash ? 'yes' : '-'}`);
-    console.log(`usage cache    : ${fs.existsSync(usageCacheFile()) ? 'present' : '-'}   ${usageCacheFile()}`);
+    const [cacheFile] = usageCacheFiles();
+    console.log(`usage cache    : ${fs.existsSync(cacheFile) ? 'present' : '-'}   ${cacheFile}`);
     const loggedIn = s.file || s.keychain;
     console.log(`\nclaudemeter sees: ${loggedIn ? 'LOGGED IN' : 'NOT logged in'}`);
 }
@@ -186,11 +183,27 @@ function cmdStash() {
     console.log('Test claudemeter, then `npm run token:restore` (or `claude auth login`).');
 }
 
-function cmdRestore() {
+// A login made since the stash is newer than it, so restore keeps that login
+// and leaves the stash unless --force is given.
+function restoreBlockers(s, force) {
+    if (force) return [];
+    const blockers = [];
+    if (s.fileStash && s.file) blockers.push(`file token ${credFile()}`);
+    if (s.keychainStash && s.keychain) blockers.push(`Keychain service "${service()}"`);
+    return blockers;
+}
+
+function cmdRestore(force = false) {
     const s = state();
     if (!s.fileStash && !s.keychainStash) {
         console.log('Nothing stashed. (If you ran `claude auth login`, you are already logged in.)');
         return;
+    }
+    const blockers = restoreBlockers(s, force);
+    if (blockers.length) {
+        console.error(`A login made since the stash is in place (${blockers.join(', ')}). Kept it and the stash.`);
+        console.error('Run `node scripts/dev-token.js restore --force` to replace it with the stashed token.');
+        process.exit(1);
     }
     if (s.fileStash) {
         if (fs.existsSync(credFile())) fs.rmSync(credFile());
@@ -211,12 +224,13 @@ function cmdRestore() {
 
 function main() {
     const cmd = process.argv[2] || 'status';
-    ({ status: cmdStatus, stash: cmdStash, restore: cmdRestore }[cmd] || (() => {
-        console.error(`Unknown command "${cmd}". Use: status | stash | restore`);
+    const force = process.argv.includes('--force');
+    ({ status: cmdStatus, stash: cmdStash, restore: () => cmdRestore(force) }[cmd] || (() => {
+        console.error(`Unknown command "${cmd}". Use: status | stash | restore [--force]`);
         process.exit(1);
     }))();
 }
 
 if (require.main === module) main();
 
-module.exports = { kcWriteCommand, service, stashService, SECURITY_MAX_LINE };
+module.exports = { kcWriteCommand, restoreBlockers, service, stashService, SECURITY_MAX_LINE };

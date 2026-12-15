@@ -1,7 +1,6 @@
 # Security
 
-This document describes Claudemeter's security posture and how to report
-issues.
+What Claudemeter ships, what it reads and logs, and how to report a vulnerability.
 
 ## Reporting a vulnerability
 
@@ -22,43 +21,7 @@ first-party `api.anthropic.com` OAuth endpoints. The only third-party
 packages are dev-only (`esbuild`, `@vscode/vsce`, `eslint`, `vitest`),
 which never reach an installed extension.
 
-(For historical context: earlier versions drove a browser to harvest a
-`claude.ai` session cookie - first `puppeteer-core` (whose
-`@puppeteer/browsers → proxy-agent → pac-proxy-agent → get-uri →
-basic-ftp` chain was a recurring advisory source, stripped via a
-build-time stub), then `playwright-core`. Both are gone: the switch to
-Claude Code's OAuth token removed the browser entirely, and with it the
-whole runtime-dependency surface.)
-
-## Known accepted risks
-
-We track every Dependabot / npm-audit advisory and dismiss with a
-reason rather than letting alerts pile up. Current accepted risks:
-
-### `uuid <14.0.0` - moderate (GHSA-w5hq-g745-h8pq)
-
-Reaches us via `@vscode/vsce → @azure/identity → @azure/msal-node →
-uuid`. Status: **deferred - tolerable risk**.
-
-- Reach: dev-only. `@vscode/vsce` is invoked by `npm run package` and
-  the GitHub Actions release pipeline. It never reaches an installed
-  extension at runtime.
-- Vulnerable code path: `uuid.v3 / v5 / v6` with a user-controlled
-  `buf` argument. `@azure/msal-node` calls `uuid.v4()` (random
-  generation, no buffer argument), so the vulnerable branch is never
-  reached on our call paths.
-- Why we can't fix forward: `@azure/msal-node` declares
-  `"uuid": "^8.3.0"` as a hard dependency, so a top-level `overrides`
-  to bump uuid past 8.x would break msal-node's own usage.
-- Re-evaluation trigger: we re-check whenever `@azure/msal-node`
-  publishes a new minor that bumps its uuid pin, or whenever
-  `@vscode/vsce` switches its auth backend off `@azure/identity`.
-
-The 4 GitHub Dependabot alerts for this advisory (one per package in
-the chain) have been dismissed with reason **`tolerable_risk`** and a
-comment pointing to this section.
-
-## Dependabot / advisory hygiene
+## Advisories
 
 Policy: **no advisory stays open without a decision.** When Dependabot
 fires:
@@ -69,10 +32,12 @@ fires:
    change), open a draft change and weigh the regression risk against
    the actual reach. Don't accept the downgrade without a written
    justification in the commit body.
-3. If neither (1) nor (2) applies - the chain is genuinely stuck on
+3. If neither (1) nor (2) applies - the chain is stuck on
    upstream - dismiss the alert with one of the GitHub-provided
    reasons (`tolerable_risk`, `not_used`, `inaccurate`) and a comment
    that links here, so a future maintainer can find the rationale.
+
+Accepted today: `minimatch <=11.0.7` (moderate, GHSA-c859-jr93-m5j4 and GHSA-g3hv-75wg-m249), reached through `@vscode/vsce -> minimatch@10`. vsce runs only in `npm run package` and the release pipeline, and matches only our own `.vscodeignore` patterns, so no untrusted pattern reaches it. vsce 4.1.1 is the latest and pins `minimatch ^10.2.6`, and the fixes ship only in 11.x. We re-check when vsce moves to minimatch 11.
 
 ## Credentials handling
 
@@ -101,14 +66,9 @@ fires:
 The debug log and the **Dump State** report are built to be pasted into a
 public GitHub issue. Redaction is automatic. By design they carry:
 
-- **No token or credentials** - only token presence, source, scopes,
-  expiry.
-- **No account name and no email** - the state dump reports account
-  *presence* plus org type (e.g. `Personal`), nothing identifying.
-  (`src/oauthFetcher.js`'s CLI smoke-test also redacts name/email.)
-- **No username in paths** - every logged line goes through `scrubHome()`
-  (`src/utils.js`), which swaps the home directory for `~`, so absolute
-  paths never carry the OS username.
+- No token or credentials, only token presence, source, scopes and expiry.
+- No account name or email. The state dump reports account presence and org type (e.g. `Personal`). `src/oauthFetcher.js`'s CLI smoke test redacts name and email too.
+- No username in paths. Every logged line goes through `scrubHome()` (`src/utils.js`), which swaps the home directory for `~`.
 
 What does appear, deliberately: plan/tier strings, usage percentages,
 token counts, timestamps, and your own **project folder names**. The

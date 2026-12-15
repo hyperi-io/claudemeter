@@ -10,7 +10,9 @@
 //
 //                Yellow / red thresholds are computed from the profile's
 //                runway tokens relative to the auto-compact reserve:
-//                  compactPoint = contextWindow - compactReserveTokens
+//                  compactPoint = compactWindow - compactReserveTokens
+//                compactWindow is the auto-compact window (src/autoCompact.js),
+//                400K on `auto` for native-1M models, else the context window.
 //                  red  fires when used >= compactPoint - errorRunwayTokens
 //                  yellow fires when used >= compactPoint - warningRunwayTokens
 //
@@ -36,20 +38,34 @@ const DEFAULT_ROT_LIGHT_TOKENS = 400_000;
 const DEFAULT_ROT_DEEP_TOKENS = 650_000;
 
 /**
+ * Token count at which Claude Code auto-compacts: the auto-compact window less
+ * the reserve, or the percentage override's point when that comes first.
+ *
+ * @param {object} profile - profile object from src/tk/profiles.js
+ * @param {number} compactWindow - auto-compact window in tokens
+ * @param {number|null} [pct] - CLAUDE_AUTOCOMPACT_PCT_OVERRIDE, 1-100
+ * @returns {number}
+ */
+function compactPointFor(profile, compactWindow, pct = null) {
+    const reserved = compactWindow - (profile?.thresholds?.compactReserveTokens ?? 0);
+    return pct ? Math.min(reserved, Math.floor(compactWindow * pct / 100)) : reserved;
+}
+
+/**
  * Resolve the Tk tier for a given (used, profile, contextWindow) tuple.
  *
  * @param {number} used - tokens used in the current context (>= 0)
  * @param {object} profile - profile object from src/tk/profiles.js (with .thresholds)
  * @param {number} contextWindow - context window size in tokens (e.g. 200_000, 1_000_000)
+ * @param {number} [compactAt] - auto-compact trigger in tokens, from compactPointFor
  * @returns {'normal'|'rotLight'|'rotDeep'|'warning'|'error'}
  */
-function getTkLevel(used, profile, contextWindow) {
+function getTkLevel(used, profile, contextWindow, compactAt) {
     if (!profile || !profile.thresholds) return 'normal';
     const T = profile.thresholds;
 
-    // Yellow / red: computed against the auto-compact reserve so the
-    // visible threshold scales with window size automatically.
-    const compactPoint = contextWindow - T.compactReserveTokens;
+    // Yellow / red count down the runway to the auto-compact trigger.
+    const compactPoint = compactAt ?? compactPointFor(profile, contextWindow);
     if (used >= compactPoint - T.errorRunwayTokens)   return 'error';
     if (used >= compactPoint - T.warningRunwayTokens) return 'warning';
 
@@ -80,14 +96,15 @@ function getTkLevel(used, profile, contextWindow) {
  * @param {number} used - tokens used in the current context (>= 0)
  * @param {object} profile - profile object from src/tk/profiles.js
  * @param {number} contextWindow - context window size in tokens
+ * @param {number} [compactAt] - auto-compact trigger in tokens, from compactPointFor
  * @returns {number|null} t in [0,1), or null when not in the rot zone
  */
-function rotGradientT(used, profile, contextWindow) {
+function rotGradientT(used, profile, contextWindow, compactAt) {
     if (!profile || !profile.thresholds) return null;
     if (contextWindow <= STANDARD_LIMIT) return null;
     const T = profile.thresholds;
 
-    const compactPoint = contextWindow - T.compactReserveTokens;
+    const compactPoint = compactAt ?? compactPointFor(profile, contextWindow);
     const yellowThreshold = compactPoint - T.warningRunwayTokens;
 
     const floor = T.rotLightTokens ?? DEFAULT_ROT_LIGHT_TOKENS;
@@ -98,4 +115,38 @@ function rotGradientT(used, profile, contextWindow) {
     return (used - floor) / (yellowThreshold - floor);
 }
 
-module.exports = { getTkLevel, rotGradientT };
+/**
+ * Where the session auto-compacts, given what the auto-compact resolver found.
+ * Claude Code compacts before an API call once the context is past the
+ * trigger, so a second call past it with no compact between means a raised
+ * window (resumed past it, a large system prompt, /autocompact) and the full
+ * window applies. Without the previous call, past the window by one reserve does.
+ *
+ * @param {object} opts
+ * @param {number} opts.used - tokens in the current context
+ * @param {number} opts.limit - context window
+ * @param {object} opts.profile - Tk profile
+ * @param {number|null} [opts.compactWindow] - window from resolveAutoCompactWindow
+ * @param {number|null} [opts.compactPct] - CLAUDE_AUTOCOMPACT_PCT_OVERRIDE
+ * @param {string|null} [opts.compactSource] - where compactWindow came from
+ * @param {number|null} [opts.prevUsed] - context of the API call before, since the last compact
+ * @returns {{compactAt: number, compactsEarly: boolean, compactSource: string|null}}
+ */
+function resolveCompactPoint({
+    used, limit, profile, compactWindow = null, compactPct = null, compactSource = null, prevUsed = null,
+}) {
+    const configured = compactWindow || limit;
+    const reserve = profile?.thresholds?.compactReserveTokens ?? 0;
+    const trigger = compactPointFor(profile, configured, compactPct);
+    const raised = used > configured + reserve
+        || (prevUsed !== null && prevUsed >= trigger && used >= trigger);
+    const window = raised ? limit : configured;
+    const compactAt = compactPointFor(profile, window, compactPct);
+    return {
+        compactAt,
+        compactsEarly: compactAt < compactPointFor(profile, limit),
+        compactSource: compactAt < compactPointFor(profile, window) ? 'pct' : compactSource,
+    };
+}
+
+module.exports = { getTkLevel, rotGradientT, compactPointFor, resolveCompactPoint };

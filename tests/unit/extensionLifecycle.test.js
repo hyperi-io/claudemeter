@@ -50,11 +50,11 @@ function usage(percent, accountInfo) {
 }
 
 function cacheFile() {
-    return path.join(load('src/utils').PATHS.CONFIG_DIR, 'usage-cache.json');
+    return load('src/usageCache').CACHE_FILE;
 }
 
 function writeCache(account, usageData, fetchedAt = Date.now() + FOREVER) {
-    writeJson(cacheFile(), { usageData, fetchedAt, account });
+    writeJson(cacheFile(), { entries: { [account ?? '']: { usageData, fetchedAt } } });
 }
 
 // Another window holding the lock, taken with the extension's own lock code.
@@ -69,21 +69,21 @@ function releaseLock(lock) {
     heldLocks = heldLocks.filter((l) => l !== lock);
 }
 
-function transcriptFile() {
+function transcriptFile(workspace = sb.workspace) {
     const { ClaudeDataLoader } = load('src/claudeDataLoader');
-    const dirName = new ClaudeDataLoader(sb.workspace, () => {}).projectDirName;
+    const dirName = new ClaudeDataLoader(workspace, () => {}).projectDirName;
     return path.join(sb.claudeDir, 'projects', dirName, `${TRANSCRIPT_ID}.jsonl`);
 }
 
-function appendTurn(contextTokens) {
-    const file = transcriptFile();
+function appendTurn(contextTokens, model = 'claude-sonnet-4-5', workspace = sb.workspace) {
+    const file = transcriptFile(workspace);
     fs.mkdirSync(path.dirname(file), { recursive: true });
     const turn = {
         type: 'assistant',
         timestamp: new Date().toISOString(),
-        cwd: sb.workspace,
+        cwd: workspace,
         message: {
-            model: 'claude-sonnet-4-5',
+            model,
             usage: { input_tokens: 0, output_tokens: 10, cache_creation_input_tokens: 0, cache_read_input_tokens: contextTokens },
         },
     };
@@ -225,6 +225,19 @@ describe('activation order', () => {
         expect(vscode._getCommand('claudemeter.dumpState')).toBeTypeOf('function');
         expect(contextShown()).toBe('50.0K');
     });
+
+    it.skipIf(process.platform === 'win32')('removes retired files and closes the config dir to other users', async () => {
+        const dir = load('src/utils').PATHS.CONFIG_DIR;
+        const retired = ['session-cookie.json', 'device-cookies.json'].map((f) => path.join(dir, f));
+        const legacyCache = path.join(dir, 'usage-cache.json');
+        for (const f of [...retired, legacyCache]) writeJson(f, {});
+        fs.chmodSync(dir, 0o775);
+        await h.activate();
+        for (const f of retired) expect(fs.existsSync(f)).toBe(false);
+        expect(fs.existsSync(legacyCache)).toBe(true);
+        expect(fs.statSync(dir).mode & 0o777).toBe(0o700);
+        expect(fs.existsSync(cacheFile())).toBe(true);
+    });
 });
 
 describe('debug log path', () => {
@@ -247,6 +260,20 @@ describe('debug log path', () => {
         vscode._setConfigInspectValues('debugLogFile', { globalValue: '~/my.log', defaultValue: '' });
         await h.activate();
         expect(vscode._getWrittenValues().map((w) => w.key)).not.toContain('debugLogFile');
+    });
+});
+
+describe('multi-root window', () => {
+    it.each([
+        ['the second folder holds the larger session', 120_000, '120.0K'],
+        ['the first folder holds the larger session', 20_000, '50.0K'],
+    ])('shows the largest live session when %s', async (_label, secondTokens, shown) => {
+        const second = path.join(path.dirname(sb.workspace), 'workspace-two');
+        fs.mkdirSync(second, { recursive: true });
+        appendTurn(secondTokens, 'claude-sonnet-4-5', second);
+        vscode.workspace.workspaceFolders = [{ uri: { fsPath: sb.workspace } }, { uri: { fsPath: second } }];
+        await h.activate();
+        expect(contextShown()).toBe(shown);
     });
 });
 
@@ -464,6 +491,28 @@ describe('configuration changes', () => {
         vscode._setConfigValues({ 'gauges.labels': { tokens: { short: 'Ctx' } } });
         await vscode._fireConfigChange(['claudemeter.gauges.labels']);
         expect(visibleTexts().some((t) => t.startsWith('Ctx '))).toBe(true);
+    });
+
+    it('converts a legacy Tk percentage against the live 1M window, not the 200K fallback', async () => {
+        appendTurn(60_000, 'claude-opus-4-6');
+        vscode._setConfigInspectValues('thresholds.tokens.warning', { globalValue: 70 });
+        await h.activate();
+        const written = () => vscode._getWrittenValues().find((w) => w.key === 'thresholds.tokens.profiles');
+        await until(() => written(), { advanceMs: 1000 });
+        // 1M - 70% - 33K reserve.
+        expect(written().value['max-20x'].thresholds.warningRunwayTokens).toBe(267_000);
+    });
+
+    it.each([
+        ['runs when the window stays open', false, 1],
+        ['never runs once the window closes first', true, 0],
+    ])('the startup fetch %s', async (_label, closeFirst, fetches) => {
+        vscode._setConfigValues({ fetchOnStartup: true });
+        await h.activate();
+        if (closeFirst) await h.extension.deactivate();
+        await vi.advanceTimersByTimeAsync(3000);
+        await settle(200);
+        expect(countLog('Web usage from shared cache')).toBe(fetches);
     });
 
     it('turning tokenOnlyMode on clears web usage and stops the token watcher', async () => {

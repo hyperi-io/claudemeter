@@ -136,9 +136,15 @@ function toMinutes(hhmm) {
 // re-validating (which builds a formatter) on every probe.
 function isHappyHourIn(now, window, startMin, endMin) {
     const { dayOfWeek, hour, minute } = partsInTz(now, window.tz);
-    if (!window.days.includes(dayOfWeek)) return true;
     const nowMin = hour * 60 + minute;
-    return nowMin < startMin || nowMin >= endMin;
+    if (startMin <= endMin) {
+        if (!window.days.includes(dayOfWeek)) return true;
+        return nowMin < startMin || nowMin >= endMin;
+    }
+    // An overnight window belongs to the day it starts on.
+    const startedToday = window.days.includes(dayOfWeek) && nowMin >= startMin;
+    const startedYesterday = window.days.includes((dayOfWeek + 6) % 7) && nowMin < endMin;
+    return !(startedToday || startedYesterday);
 }
 
 function isHappyHour(now, peakWindow) {

@@ -156,18 +156,14 @@ const env = {
     clipboard: { writeText: () => Promise.resolve() },
 };
 
-// Which host runs claudemeter in a remote window. Unset reads as the client,
-// and each _setRemoteName call resets it.
 const ExtensionKind = { UI: 1, Workspace: 2 };
-let _extensionKind;
 
-function _setRemoteName(name, extensionKind) {
+function _setRemoteName(name) {
     env.remoteName = name;
-    _extensionKind = extensionKind;
 }
 
-function getExtension(id) {
-    return _extensionKind ? { id, extensionKind: _extensionKind, packageJSON: undefined } : undefined;
+function getExtension() {
+    return undefined;
 }
 
 // Registered command handlers, and every executeCommand call in order. An

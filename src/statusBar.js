@@ -9,7 +9,7 @@
 const vscode = require('vscode');
 const fs = require('fs');
 const path = require('path');
-const { COMMANDS, CONFIG_NAMESPACE, DAY_MS, calculateResetClockTime, formatCompact, formatLongDateTime, getCurrencySymbol, getUse24HourTime, toResetDate, getDebugChannel, fileLog, clientSideRemoteName } = require('./utils');
+const { COMMANDS, CONFIG_NAMESPACE, DAY_MS, calculateResetClockTime, formatCompact, formatLongDateTime, getCurrencySymbol, getUse24HourTime, toResetDate, getDebugChannel, fileLog, clientSideRemoteName, getSelfExtension, reviewUrl } = require('./utils');
 const {
     STATUS_PAGE_URL,
     refreshStatus: refreshServiceStatusInternal,
@@ -40,7 +40,7 @@ const profileLogger = {
         fileLog(msg);
     },
 };
-const { getTkLevel, rotGradientT } = require('./tk/thresholds');
+const { getTkLevel, rotGradientT, resolveCompactPoint } = require('./tk/thresholds');
 const { lerpHexOklab } = require('./tk/gradient');
 const { TIER_RECOMMENDATIONS } = require('./tk/recommendations');
 
@@ -526,6 +526,12 @@ function getGaugeLabelOverrides() {
     return vscode.workspace.getConfiguration(CONFIG_NAMESPACE).get('gauges.labels', {}) || {};
 }
 
+// The built-ins with the user's gauges.definitions merged over, so a
+// definition's shortLabel / compactLabel reaches the panels.
+function gaugeDefinitions() {
+    return mergeDefinitions(vscode.workspace.getConfiguration(CONFIG_NAMESPACE).get('gauges.definitions', {}));
+}
+
 // On the client of a remote window the transcripts sit on the remote host, so
 // the context gauge has nothing to show (#58).
 function isRemoteWindow() {
@@ -608,7 +614,9 @@ function fetchErrorTooltip({ webError, at }, tokenError) {
 // any recorded fetch failure, and swap in that failure's tooltip.
 function drawHead(tokenError) {
     const marker = lastFetchError ? fetchErrorMarker(lastFetchError.webError, tokenError) : null;
-    if (lastFetchError) setAllTooltips(fetchErrorTooltip(lastFetchError, tokenError));
+    if (lastFetchError) {
+        setUsageTooltip(fetchErrorTooltip(lastFetchError, tokenError), `error|${lastFetchError.webError?.message ?? ''}|${Boolean(tokenError)}`);
+    }
     const suffix = marker ? ` ${marker.glyph}` : '';
     const markerColor = marker ? new vscode.ThemeColor(marker.color) : undefined;
 
@@ -695,10 +703,10 @@ function renderCompactMode(sessionPercent, weeklyPercent, tokenPercent, sessionS
     const labels = getGaugeLabelOverrides();
     const parts = [];
     if (sessionPercent !== null) {
-        parts.push(`${gaugeLabels('session', labels).compact}${formatPercent(sessionPercent, true)}`);
+        parts.push(`${gaugeLabels('session', labels, gaugeDefinitions()).compact}${formatPercent(sessionPercent, true)}`);
     }
     if (weeklyPercent !== null) {
-        parts.push(`${gaugeLabels('weekly', labels).compact}${formatPercent(weeklyPercent, true)}`);
+        parts.push(`${gaugeLabels('weekly', labels, gaugeDefinitions()).compact}${formatPercent(weeklyPercent, true)}`);
     }
     for (const entry of scopedEntries) {
         parts.push(`${scopedShortLabel(entry.label, labels)}${formatPercent(entry.percent, true)}`);
@@ -707,7 +715,7 @@ function renderCompactMode(sessionPercent, weeklyPercent, tokenPercent, sessionS
     // bar/percent, k-count, or both. In compact mode the 'bar' variant
     // becomes 'percent' because compact mode has no room for a literal
     // progress bar. A remote window has no context gauge to show.
-    const tokensLabel = gaugeLabels('tokens', labels).compact;
+    const tokensLabel = gaugeLabels('tokens', labels, gaugeDefinitions()).compact;
     if (!isRemoteWindow()) {
         parts.push(tokenPercent !== null
             ? formatTokensDisplayCompact({
@@ -726,25 +734,13 @@ function renderCompactMode(sessionPercent, weeklyPercent, tokenPercent, sessionS
         const scopedLevels = scopedEntries.map(entry =>
             getIconAndColor(entry.percent, scopedThresholds.warning, scopedThresholds.error).level);
         const levels = [sessionStatus.level, weeklyStatus.level, tokenStatus.level, ...scopedLevels];
-        if (levels.includes('error')) {
-            compactColor = new vscode.ThemeColor('claudemeter.outageRed');
-        } else if (levels.includes('warning')) {
-            compactColor = new vscode.ThemeColor('charts.yellow');
-        } else if (tokenStatus.level === 'rotDeep') {
-            compactColor = new vscode.ThemeColor('claudemeter.rotDeep');
-        } else if (tokenStatus.level === 'rotLight') {
-            compactColor = new vscode.ThemeColor('claudemeter.rotLight');
-        }
+        const tier = ['error', 'warning'].find((l) => levels.includes(l))
+            || (['rotDeep', 'rotLight'].includes(tokenStatus.level) ? tokenStatus.level : null);
+        if (tier) compactColor = resolveColor(tier).themeColor;
     }
 
-    // Compact aggregate icon mirrors the per-gauge rule: only Se/Wk drive the
-    // prefix, and they always use the warning triangle - never the error
-    // cross. Tokens are signalled by colour only. It follows the same
-    // threshold-icon setting, taking whichever of the two gauges enables it.
-    const sessionWeeklyLevels = [sessionStatus.level, weeklyStatus.level];
-    const compactIconOn = gaugeIconForLevel('warning', 'session') || gaugeIconForLevel('warning', 'weekly');
-    const icon = (compactIconOn
-        && (sessionWeeklyLevels.includes('error') || sessionWeeklyLevels.includes('warning')))
+    // Only Se/Wk drive the prefix icon, each by its own threshold-icon setting.
+    const icon = (gaugeIconForLevel(sessionStatus.level, 'session') || gaugeIconForLevel(weeklyStatus.level, 'weekly'))
         ? '$(warning) '
         : '';
 
@@ -788,7 +784,7 @@ function renderMultiPanelMode(
         // Colour reacts to tier changes even when the text is unchanged
         // (e.g. simulator switching the level), so update it on every tick.
         statusBarItems[key].color = gaugeColorOrUndefined(status);
-        drawPanel(key, `${icon ? icon + ' ' : ''}${gaugeLabels(key, labels).short} ${formatPercent(percent)}${reset}`);
+        drawPanel(key, `${icon ? icon + ' ' : ''}${gaugeLabels(key, labels, gaugeDefinitions()).short} ${formatPercent(percent)}${reset}`);
     }
 
     if (isRemoteWindow()) {
@@ -804,6 +800,7 @@ function renderMultiPanelMode(
                 limit: tokensInfo?.limit ?? null,
                 knownLimit: tokensInfo?.knownLimit ?? false,
                 usageFormat: getUsageFormat(),
+                compactPercent: tokensInfo?.compactPercent ?? null,
             })
             : '-';
         // Tk colour MUST update on every tick - the rot tiers
@@ -811,7 +808,7 @@ function renderMultiPanelMode(
         // identical (e.g. 80% bar with a 1m limit), so gating colour on
         // text-change leaves the gauge in the previous tier's colour.
         statusBarItems.tokens.color = gaugeColorOrUndefined(tokenStatus);
-        drawPanel('tokens', `${gaugeLabels('tokens', labels).short} ${tokenDisplay}`);
+        drawPanel('tokens', `${gaugeLabels('tokens', labels, gaugeDefinitions()).short} ${tokenDisplay}`);
     }
 
     // Simulator overrides for the scoped gauges and credits panel. Each
@@ -968,10 +965,10 @@ function updateStatusBar(item, usageDataIn, activityStats = null, sessionData = 
             setAllTooltips('Waiting for Claude Code session...');
             const labels = getGaugeLabelOverrides();
             if (displayMode === DISPLAY_MODES.COMPACT) {
-                compactParts = { icon: '', body: `${gaugeLabels('tokens', labels).compact} --`, color: undefined };
+                compactParts = { icon: '', body: `${gaugeLabels('tokens', labels, gaugeDefinitions()).compact} --`, color: undefined };
             } else {
                 statusBarItems.tokens.color = undefined;
-                drawPanel('tokens', `${gaugeLabels('tokens', labels).short} --`);
+                drawPanel('tokens', `${gaugeLabels('tokens', labels, gaugeDefinitions()).short} --`);
             }
         } else {
             setAllTooltips('Click to fetch Claude usage data');
@@ -1008,12 +1005,14 @@ function updateStatusBar(item, usageDataIn, activityStats = null, sessionData = 
         const settingOverride = config.get('thresholds.tokens.profileOverride', '');
         const effectiveOverride = simProfile || settingOverride;
 
-        if (effectiveOverride && PROFILES[effectiveOverride]) {
+        if (effectiveOverride && Object.hasOwn(PROFILES, effectiveOverride)) {
             tokenProfile = PROFILES[effectiveOverride];
         } else {
             tokenProfile = selectProfile({
-                subscriptionType: credentialsInfo?.subscriptionType,
-                rateLimitTier: credentialsInfo?.rateLimitTier,
+                subscriptionType: credentialsInfo?.subscriptionType
+                    || usageData?.accountInfo?.subscriptionType,
+                rateLimitTier: credentialsInfo?.rateLimitTier
+                    || usageData?.accountInfo?.rateLimitTier,
                 organizationType: usageData?.accountInfo?.organizationType
                     || credentialsInfo?.organizationType,
             }, profileLogger);
@@ -1036,11 +1035,21 @@ function updateStatusBar(item, usageDataIn, activityStats = null, sessionData = 
         const simUsed = simulator.getTokenUsed();
         const effectiveUsed = simUsed !== null ? simUsed : sessionData.tokenUsage.current;
 
+        const { compactAt, compactsEarly, compactSource } = resolveCompactPoint({
+            used: effectiveUsed,
+            limit,
+            profile: tokenProfile,
+            compactWindow: sessionData.tokenUsage.compactWindow,
+            compactPct: sessionData.tokenUsage.compactPct ?? null,
+            compactSource: sessionData.tokenUsage.compactSource || null,
+            prevUsed: simUsed !== null ? null : sessionData.tokenUsage.prevContext ?? null,
+        });
+
         tokenLevel = simLevel !== null
             ? simLevel
             : (getColorMode() === 'basic'
                 ? 'normal'
-                : getTkLevel(effectiveUsed, tokenProfile, limit));
+                : getTkLevel(effectiveUsed, tokenProfile, limit, compactAt));
         tokenStatus = tokenStatusFromLevel(tokenLevel);
 
         // The simulator's "used" override drives the whole gauge - bar fill
@@ -1056,7 +1065,7 @@ function updateStatusBar(item, usageDataIn, activityStats = null, sessionData = 
         // the rot zone rotGradientT returns null and the discrete
         // normal/warning/error colour from tokenStatusFromLevel stands.
         if (simLevel === null && getColorMode() === 'color') {
-            const t = rotGradientT(effectiveUsed, tokenProfile, limit);
+            const t = rotGradientT(effectiveUsed, tokenProfile, limit, compactAt);
             if (t !== null) {
                 const ramp = resolveRotGradient();
                 tokenStatus = {
@@ -1073,6 +1082,9 @@ function updateStatusBar(item, usageDataIn, activityStats = null, sessionData = 
             current: effectiveUsed,
             limit: sessionData.tokenUsage.limit,
             knownLimit,
+            compactAt: compactsEarly ? compactAt : null,
+            compactPercent: compactsEarly && limit > 0 ? (compactAt / limit) * 100 : null,
+            compactSource: compactsEarly ? compactSource : null,
             level: tokenLevel,
             profile: tokenProfile.name,
             recommendation: TIER_RECOMMENDATIONS[tokenLevel] || null,
@@ -1112,7 +1124,7 @@ function updateStatusBar(item, usageDataIn, activityStats = null, sessionData = 
     }
 
     // Compose tooltip via the pure composer.
-    const extPackageJson = vscode.extensions.getExtension('HyperSec.claudemeter')?.packageJSON;
+    const extPackageJson = getSelfExtension()?.packageJSON;
     const extVersion = extPackageJson?.version;
     // Repo URL from the manifest (no hardcoded string) - normalise the
     // package.json "git+https://....git" form to a plain browsable URL.
@@ -1120,11 +1132,7 @@ function updateStatusBar(item, usageDataIn, activityStats = null, sessionData = 
         .replace(/^git\+/, '')
         .replace(/\.git$/, '')
         .replace(/#.*$/, '');
-    // Marketplace review deep-link, built from the manifest publisher.name
-    // (no hardcoded item id). The anchor jumps straight to the review tab.
-    const marketplaceUrl = (extPackageJson?.publisher && extPackageJson?.name)
-        ? `https://marketplace.visualstudio.com/items?itemName=${extPackageJson.publisher}.${extPackageJson.name}&ssr=false#review-details`
-        : '';
+    const marketplaceUrl = reviewUrl(extPackageJson?.publisher, extPackageJson?.name);
     const platformTooltipLines = getServiceStatusTooltipLines();
     const scopedWeekly = getScopedWeekly(usageData);
     const gaugeLabelOverrides = getGaugeLabelOverrides();

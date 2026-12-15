@@ -1,6 +1,6 @@
 # Contributing
 
-This guide covers this repository, which is licensed Apache-2.0 or MIT as its LICENSE file says.
+This guide covers this repository, which is licensed MIT as its LICENSE file says.
 
 Thanks for helping out. Please read the "Node version" and "Commits and
 releases" sections before opening a PR - they carry the two rules that trip
@@ -141,3 +141,54 @@ Common ways an AI gets this repo wrong:
 
 Verify before claiming done: `npm test`, `npm run lint`, `npm run build`, and
 for dependency work `uv run assets/src/deps_node_guard.py`.
+
+## Context
+
+### What this is
+
+A VS Code extension (JavaScript, CommonJS, bundled with esbuild) that shows Claude Code session, weekly and context usage in the status bar. It reads Claude Code's own OAuth token and transcripts and never writes to Claude Code's credential store or refreshes its token. It is not a Claude client, and it does not log in for you. System overview: [docs/architecture.md](docs/architecture.md).
+
+### Where things live
+
+| Path | Holds |
+|---|---|
+| `extension.js` | Entry point. Timers, file watchers, commands, wiring |
+| `src/tokenSource.js` | Reads the Claude Code OAuth token (credentials file or macOS Keychain) |
+| `src/oauthFetcher.js`, `src/apiSchema.js` | Usage and profile requests to api.anthropic.com, response parsing |
+| `src/usageCache.js` | Usage cache shared by every window, one entry per account, file-locked, with the per-account 429/5xx hold |
+| `src/claudeDataLoader.js` | Reads Claude Code JSONL transcripts for the Tk gauge |
+| `src/autoCompact.js` | Resolves Claude Code's auto-compact window from its settings files and environment |
+| `src/sessionTracker.js` | `session-data.json` with atomic writes and the file lock |
+| `src/tk/` | Tk profiles, tier thresholds, colours, legacy settings migration |
+| `src/statusBar.js`, `src/tooltipComposer.js` | Status bar items and tooltip markdown |
+| `src/serviceStatus.js` | Claude Code and API component status from status.claude.com |
+| `src/declutter/`, `src/commands/` | Nopilot and the command handlers |
+| `tests/unit/`, `tests/integration/` | Vitest suites. `vscode` is mocked in `tests/__mocks__/vscode.js` |
+
+### Commands that prove a change
+
+| Command | Does |
+|---|---|
+| `npm run build` | esbuild bundle into `dist/extension.js`, which `package.json` `main` points at |
+| `npm run package` | Production bundle, then `vsce package` for a `.vsix` |
+| `npx vitest run` | Unit and integration tests (`npm test` is the same) |
+| `npm run lint` | ESLint over the repo |
+
+Green means the logic holds against a mocked `vscode`. It does not prove the status bar renders in a real window. For that, press F5 (the "Run Extension" launch config) or install the `.vsix`.
+
+### What tends to bite
+
+| Don't | Do | Why |
+|---|---|---|
+| Hand-bump `package.json` `version` or edit `CHANGELOG.md` | Leave both to semantic-release | `.github/workflows/release.yml` runs on every push to `main`, bumps the version, writes the changelog and publishes |
+| Read a transcript with one `readFile` | Go through `claudeDataLoader` | A multi-day transcript outgrows the longest string V8 can hold. It is read in 1 MB chunks, then only the new tail on later reads |
+| Add a runtime dependency | Use Node and VS Code built-ins | The extension ships none. Dev dependencies stay in `devDependencies` |
+| Gate on `vscode.env.remoteName` | Use `clientSideRemoteName()` | `extensionKind` is `["workspace","ui"]`, so in a remote window the host is usually the remote, where every read is correct. Only the client side must leave Tk blank |
+| Refresh or write the OAuth token | Re-read it from the store | Claude Code rotates refresh tokens. A second refresher logs the user out |
+| Edit `src/` and expect a running extension to change | Rebuild first (F5 does it) | The host loads `dist/extension.js` |
+
+### Where this sits
+
+- Reads Claude Code's transcripts under `~/.claude/projects` and its OAuth credentials. Claude Code owns both.
+- Calls `api.anthropic.com` for usage and profile, and `status.claude.com` for service status.
+- Nothing depends on it. It publishes to the VS Code Marketplace as `hypersec.claudemeter`.

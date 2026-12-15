@@ -361,7 +361,7 @@ describe('composeTooltip - service status lines', () => {
     it('includes platform lines when provided', () => {
         const out = composeTooltip({
             config: baseConfig,
-            platformTooltipLines: ['$(pulse) Service degraded — API delays'],
+            platformTooltipLines: ['$(pulse) Service degraded - API delays'],
         });
         expect(out).toMatch(/Service degraded/);
     });

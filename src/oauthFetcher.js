@@ -13,15 +13,7 @@
 //   GET /api/oauth/profile  -> account + organization (org type, rate
 //                              limit tier) + application
 //
-// Why this replaces the claude.ai sessionKey + Playwright login:
-//   - No browser, so no Google-SSO "browser not secure" block (#49),
-//     no Cloudflare, no cookie expiry, no re-login.
-//   - The token IS the account the user's Claude Code is on, so the old
-//     CLI-vs-web account-mismatch failure mode disappears.
-//   - The claude.ai OAuth Bearer is REJECTED by claude.ai's own
-//     organizations API (403 account_session_invalid), so the
-//     api.anthropic.com OAuth endpoints are the only token-auth'd
-//     usage path, and the ones Claude Code depends on.
+// claude.ai's own API rejects this Bearer (403 account_session_invalid), so these are the only token routes to usage.
 //
 // Token lifecycle is NOT ours: tokenSource reads fresh every call and we
 // never refresh (see tokenSource.js for why self-refresh would log the
@@ -56,12 +48,11 @@ const OAUTH_HEADERS = {
 // has no default overall timeout).
 const FETCH_TIMEOUT_MS = 15000;
 
-async function getJson(url, token) {
+async function getJson(url, token, timeoutMs = FETCH_TIMEOUT_MS) {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
-    let res;
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
-        res = await fetch(url, {
+        const res = await fetch(url, {
             method: 'GET',
             headers: { ...OAUTH_HEADERS, Authorization: `Bearer ${token}` },
             // These endpoints never 3xx. A redirect on a Bearer-bearing request
@@ -69,26 +60,36 @@ async function getJson(url, token) {
             redirect: 'error',
             signal: controller.signal,
         });
+        if (res.status === 401 || res.status === 403) {
+            const err = new Error('TOKEN_REJECTED');
+            err.status = res.status;
+            throw err;
+        }
+        if (!res.ok) {
+            const err = new Error(`API_ERROR_${res.status}`);
+            const retryAfter = retryAfterSeconds(res.headers.get('retry-after'));
+            if (retryAfter) err.retryAfterSeconds = retryAfter;
+            throw err;
+        }
+        // The timer stays armed through the body, which can stall after the headers.
+        return await res.json();
     } catch (e) {
         if (e.name === 'AbortError') throw new Error('FETCH_TIMEOUT');
         throw e; // network / redirect error -- not an auth failure
     } finally {
         clearTimeout(timer);
     }
-    if (res.status === 401 || res.status === 403) {
-        const err = new Error('TOKEN_REJECTED');
-        err.status = res.status;
-        throw err;
-    }
-    if (!res.ok) {
-        throw new Error(`API_ERROR_${res.status}`);
-    }
-    return res.json();
 }
 
-// Map /api/oauth/profile into claudemeter's accountInfo shape. The org
-// object carries the authoritative tier signals the profile-based
-// threshold system wants -- no more org-name-regex guessing.
+// Retry-After is delay-seconds or an HTTP date (RFC 9110). Null when absent or past.
+function retryAfterSeconds(raw) {
+    if (!raw) return null;
+    const n = Number(raw);
+    const secs = Number.isFinite(n) ? n : (Date.parse(raw) - Date.now()) / 1000;
+    return Number.isFinite(secs) && secs > 0 ? Math.ceil(secs) : null;
+}
+
+// Map /api/oauth/profile into accountInfo, the tier signals profileSelector reads.
 function mapAccountInfo(profile) {
     const acc = profile?.account || {};
     const org = profile?.organization || {};
@@ -123,7 +124,11 @@ function deriveCreditsArgs(usage) {
     const extra = usage?.extra_usage || null;
 
     const creditsData = spend && spend.balance != null
-        ? { remaining_credits: spend.balance.amount_minor, currency: spend.balance.currency }
+        ? {
+            remaining_credits: spend.balance.amount_minor,
+            currency: spend.balance.currency,
+            decimal_places: spend.balance.exponent,
+        }
         : null;
 
     const overageData = extra && extra.is_enabled
@@ -132,12 +137,19 @@ function deriveCreditsArgs(usage) {
             monthly_credit_limit: extra.monthly_limit,
             used_credits: extra.used_credits,
             currency: extra.currency || 'USD',
+            decimal_places: extra.decimal_places,
             out_of_credits: extra.utilization != null && extra.utilization >= 100,
         }
         : null;
 
     return { creditsData, overageData };
 }
+
+// The profile changes only with the account, so it is fetched once an hour per
+// token. A failed fetch keeps the last answer for that token and is retried after 10 min.
+const PROFILE_MAX_AGE_MS = 60 * 60 * 1000;
+const PROFILE_RETRY_MS = 10 * 60 * 1000;
+let profileCache = null;
 
 // Fetch usage + profile with a given token, mapped into the status-bar shape.
 // Usage is CRITICAL (drives the gauges) -- its rejection propagates so a 401
@@ -146,15 +158,22 @@ function deriveCreditsArgs(usage) {
 // degrade to null accountInfo rather than sinking a perfectly good usage
 // fetch and falsely prompting the user to log in.
 async function fetchWithToken(tok) {
+    const known = profileCache && profileCache.token === tok.token ? profileCache : null;
+    const fresh = known && Date.now() < known.nextAt;
     const [usageR, profileR] = await Promise.allSettled([
         getJson(USAGE_URL, tok.token),
-        getJson(PROFILE_URL, tok.token),
+        fresh ? Promise.resolve(null) : getJson(PROFILE_URL, tok.token),
     ]);
     if (usageR.status === 'rejected') throw usageR.reason;
     const usage = usageR.value;
-    const profile = profileR.status === 'fulfilled' ? profileR.value : null;
 
-    const accountInfo = profile ? mapAccountInfo(profile) : null;
+    let accountInfo = known ? known.accountInfo : null;
+    if (!fresh) {
+        const ok = profileR.status === 'fulfilled' && profileR.value;
+        if (ok) accountInfo = mapAccountInfo(profileR.value);
+        const nextAt = Date.now() + (ok ? PROFILE_MAX_AGE_MS : PROFILE_RETRY_MS);
+        profileCache = { token: tok.token, nextAt, accountInfo };
+    }
     const { creditsData, overageData } = deriveCreditsArgs(usage);
 
     // usage already uses five_hour/seven_day/seven_day_opus/seven_day_sonnet/
@@ -195,10 +214,11 @@ async function fetchUsageData() {
         return await fetchWithToken(tok);
     } catch (e) {
         const rejected = e.message === 'TOKEN_REJECTED';
-        // A 429 / timeout on a valid token stays transient so the shared usage
-        // cache can serve last-known usage rather than dropping to the
-        // not-logged-in state.
-        if (!rejected && !tok.expired) throw e;
+        // A 429 / 5xx / timeout on a valid token stays transient so the shared
+        // usage cache can serve last-known usage rather than dropping to the
+        // not-logged-in state. An HTTP answer other than a rejection means the
+        // token was accepted, so its expiry stamp no longer matters.
+        if (!rejected && (!tok.expired || /^API_ERROR_/.test(e.message))) throw e;
 
         // Only a rejection justifies spending more requests. Retrying an
         // endpoint that just rate-limited us would amplify the very failure.
@@ -257,6 +277,8 @@ function pickRetryCandidates(refusedToken, stores) {
 
 module.exports = {
     fetchUsageData,
+    getJson,
+    retryAfterSeconds,
     pickRetryCandidates,
     deriveCreditsArgs,
 };

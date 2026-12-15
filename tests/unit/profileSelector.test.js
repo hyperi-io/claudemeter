@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { selectProfile, resetUnknownWarning } from '../../src/tk/profileSelector.js';
 
-describe('selectProfile — happy paths', () => {
+describe('selectProfile - happy paths', () => {
     beforeEach(() => resetUnknownWarning());
 
     it('max + default_claude_max_20x → max-20x', () => {
@@ -54,7 +54,7 @@ describe('selectProfile — happy paths', () => {
     });
 });
 
-describe('selectProfile — priority order', () => {
+describe('selectProfile - priority order', () => {
     beforeEach(() => resetUnknownWarning());
 
     it('subscriptionType=max + orgType=Enterprise → max profile beats org-only Enterprise (max is more specific)', () => {
@@ -67,7 +67,7 @@ describe('selectProfile — priority order', () => {
     });
 });
 
-describe('selectProfile — unknown warning behaviour', () => {
+describe('selectProfile - unknown warning behaviour', () => {
     beforeEach(() => resetUnknownWarning());
 
     it('emits exactly one warning per activation when detection falls through', () => {
@@ -125,9 +125,14 @@ describe('selectProfile - the plan token the code actually receives', () => {
             .toBe('enterprise');
     });
 
-    it('a personal plan token alone does not pick an org profile', () => {
-        expect(selectProfile({ organizationType: 'claude_max' }).name).toBe('unknown');
-        expect(selectProfile({ subscriptionType: 'pro', organizationType: 'claude_pro' }).name).toBe('pro');
+    it.each([
+        [{ organizationType: 'claude_max' }, 'max-unknown'],
+        [{ organizationType: 'claude_max', rateLimitTier: 'default_claude_max_20x' }, 'max-20x'],
+        [{ organizationType: 'claude_pro' }, 'pro'],
+        [{ subscriptionType: 'pro', organizationType: 'claude_max' }, 'pro'],
+        [{ subscriptionType: 'pro', organizationType: 'claude_pro' }, 'pro'],
+    ])('a personal org type stands in for a missing plan token: %j -> %s', (signals, name) => {
+        expect(selectProfile(signals).name).toBe(name);
     });
 
     it('compares verbatim, so a case variant does not match', () => {

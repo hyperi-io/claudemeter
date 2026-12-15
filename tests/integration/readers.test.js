@@ -400,4 +400,22 @@ describe('claudeConfigReader.findSessionForWorkspace', () => {
         const session = claudeConfig.findSessionForWorkspace('/w');
         expect(session.sessionId).toBe('g');
     });
+
+    it.each([
+        ['win32', 'w'],
+        ['linux', null],
+    ])('on %s, a cwd differing only in case and separators finds session %s', (platform, expected) => {
+        fs.writeFileSync(
+            path.join(tmpHome, 'sessions', '3.json'),
+            JSON.stringify({ pid: 3, sessionId: 'w', cwd: 'C:/Work/App', startedAt: 1 })
+        );
+        const { claudeConfig } = loadReaders();
+        const real = Object.getOwnPropertyDescriptor(process, 'platform');
+        Object.defineProperty(process, 'platform', { value: platform });
+        try {
+            expect(claudeConfig.findSessionForWorkspace('c:\\work\\app')?.sessionId ?? null).toBe(expected);
+        } finally {
+            Object.defineProperty(process, 'platform', real);
+        }
+    });
 });

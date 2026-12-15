@@ -43,6 +43,19 @@ describe('authFailure - the prompt is gated on whether login can help', () => {
         expect(text).toContain('so does `claude auth logout`');
     });
 
+    it('names the store CLAUDE_CONFIG_DIR selects in the delete remedy', () => {
+        const saved = process.env.CLAUDE_CONFIG_DIR;
+        process.env.CLAUDE_CONFIG_DIR = '/srv/work-claude';
+        try {
+            const text = describeAuthFailure(AUTH_REASONS.TOKEN_BLANK).lines.join(' ');
+            expect(text).toMatch(/-s "Claude Code-credentials-[0-9a-f]{8}"/);
+            expect(text).toContain('`/srv/work-claude/.credentials.json`');
+        } finally {
+            if (saved === undefined) delete process.env.CLAUDE_CONFIG_DIR;
+            else process.env.CLAUDE_CONFIG_DIR = saved;
+        }
+    });
+
     it('degrades an unknown reason to not-logged-in rather than throwing', () => {
         const described = describeAuthFailure('SOMETHING_NEW');
         expect(described.reason).toBe(AUTH_REASONS.NO_TOKEN);

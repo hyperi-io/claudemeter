@@ -6,28 +6,9 @@
 // License:   MIT
 // Copyright: (c) 2026 HYPERI PTY LIMITED
 
-// Multi-instance safety:
-//
-// Multiple VS Code windows each run their own claudemeter instance and all
-// write to the same session-data.json. The original implementation cached
-// loaded data in memory and did read-modify-write without merging, so
-// whichever instance saved last would clobber the others' sessions. Torn
-// writes (ENOSPC / crashes mid-write) could also leave an empty or partial
-// JSON file.
-//
-// This module now:
-//
-//   1. Always re-reads the on-disk file inside update operations so the
-//      in-memory cache is only a read-path optimisation, never a merge
-//      source of truth.
-//   2. Writes atomically: serialise to a temp file (same directory, unique
-//      suffix), fsync, then rename() over the target. rename() is atomic
-//      on POSIX and on Windows NTFS.
-//   3. Merges the `sessions` list by sessionId so concurrent writers keep
-//      each other's entries. The newest record per sessionId wins (by
-//      tokenUsage.lastUpdate timestamp).
-//   4. Re-derives `totals` from the merged list rather than trusting the
-//      incoming value, which might have been computed against stale data.
+// Every VS Code window writes the same session-data.json, so each write
+// re-reads it under a lock, merges by sessionId (newest lastUpdate wins),
+// re-derives totals and renames a temp file over the target.
 
 const crypto = require('crypto');
 const fs = require('fs').promises;
@@ -59,6 +40,21 @@ async function readLockBody(lockPath) {
     }
 }
 
+// Of two processes stealing one stale lock, only one rename moves it. A lock
+// re-taken since `seen` was read goes back via link(), which never overwrites.
+async function stealStaleLock(lockPath, seen) {
+    const aside = `${lockPath}.${crypto.randomBytes(6).toString('hex')}.stale`;
+    try {
+        await fs.rename(lockPath, aside);
+    } catch {
+        return false;
+    }
+    const stolen = await readLockBody(aside) === seen;
+    if (!stolen) await fs.link(aside, lockPath).catch(() => {});
+    await fs.unlink(aside).catch(() => {});
+    return stolen;
+}
+
 // Returns a handle for releaseFileLock, which only removes a lock this handle
 // still owns.
 async function acquireFileLock(targetPath, { timeoutMs = 5000, pollMs = 10 } = {}) {
@@ -72,7 +68,7 @@ async function acquireFileLock(targetPath, { timeoutMs = 5000, pollMs = 10 } = {
     });
 
     // First attempt to ensure the parent dir exists.
-    await fs.mkdir(path.dirname(lockPath), { recursive: true }).catch(() => {});
+    await fs.mkdir(path.dirname(lockPath), { recursive: true, mode: 0o700 }).catch(() => {});
 
     for (;;) {
         try {
@@ -86,15 +82,15 @@ async function acquireFileLock(targetPath, { timeoutMs = 5000, pollMs = 10 } = {
         } catch (err) {
             if (err.code !== 'EEXIST') throw err;
 
-            // An old lock is a crashed holder's, stolen only if its body is
-            // unchanged just before the unlink, so a lock re-taken since survives.
+            // An old lock is a crashed holder's. Its body must read the same twice
+            // before the steal, so a holder re-taking it backs the steal off cheaply.
             const seen = await readLockBody(lockPath);
             try {
                 const stat = await fs.stat(lockPath);
                 if (Date.now() - stat.mtimeMs > STALE_LOCK_MS
                     && seen !== null
-                    && await readLockBody(lockPath) === seen) {
-                    await fs.unlink(lockPath).catch(() => {});
+                    && await readLockBody(lockPath) === seen
+                    && await stealStaleLock(lockPath, seen)) {
                     continue;
                 }
             } catch {
@@ -160,10 +156,13 @@ async function atomicWriteJson(targetPath, obj) {
     }
 }
 
+// Nothing reads a session back after its window closes, so old ones are dropped.
+const SESSION_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
+
 // Merge two data blobs by sessionId, keeping the newest record per
 // session. The newest is determined by tokenUsage.lastUpdate; if either
 // is missing, `incoming` wins (it's the most recent intent).
-function mergeSessionData(existing, incoming) {
+function mergeSessionData(existing, incoming, now = Date.now()) {
     const existingData = existing || EMPTY_DATA();
     const incomingData = incoming || EMPTY_DATA();
 
@@ -185,7 +184,10 @@ function mergeSessionData(existing, incoming) {
         map.set(s.sessionId, currStamp >= prevStamp ? s : prev);
     }
 
-    const merged = Array.from(map.values());
+    const merged = Array.from(map.values()).filter((s) => {
+        const stamp = Date.parse(s.tokenUsage?.lastUpdate || s.startTime || '');
+        return !(now - stamp > SESSION_RETENTION_MS);
+    });
     // Sort chronologically by startTime so order matches user expectation
     // (oldest first, most recent last).
     merged.sort((a, b) => {
@@ -220,6 +222,7 @@ class SessionTracker {
         this._cachedData = null;
         this._nextTokens = null;
         this._recording = null;
+        this._lastWritten = null;
     }
 
     // Read fresh data from disk. `useCache` is a read-path optimisation
@@ -294,6 +297,7 @@ class SessionTracker {
 
         data.sessions = data.sessions || [];
         data.sessions.push(this.currentSession);
+        this._lastWritten = null;
 
         await this.saveData(data);
         return this.currentSession;
@@ -313,6 +317,9 @@ class SessionTracker {
         if (!this.currentSession) {
             await this.startSession('Claude Code session (auto-created)');
         }
+        const meta = resolvedMeta && typeof resolvedMeta === 'object' ? resolvedMeta : null;
+        const key = JSON.stringify([tokensUsed, limit, meta?.source, meta?.confidence]);
+        if (key === this._lastWritten) return;
         const data = await this.loadData({ useCache: false });
 
         let session = data.sessions.find(s => s.sessionId === this.currentSession.sessionId) || null;
@@ -328,12 +335,13 @@ class SessionTracker {
         session.tokenUsage.limit = limit;
         session.tokenUsage.remaining = limit - tokensUsed;
         session.tokenUsage.lastUpdate = new Date().toISOString();
-        if (resolvedMeta && typeof resolvedMeta === 'object') {
-            session.tokenUsage.limitSource = resolvedMeta.source || null;
-            session.tokenUsage.limitConfidence = resolvedMeta.confidence || null;
+        if (meta) {
+            session.tokenUsage.limitSource = meta.source || null;
+            session.tokenUsage.limitConfidence = meta.confidence || null;
         }
 
         await this.saveData(data);
+        this._lastWritten = key;
     }
 
     // Coalesces calls so a stalled lock queues one write, not one per refresh:

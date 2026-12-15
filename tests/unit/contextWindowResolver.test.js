@@ -1,6 +1,6 @@
 // Tests for the context window resolver. It treats observedFloor as a LOWER
-// BOUND (not a true limit), uses a rule table driven by subscription
-// capabilities from /api/bootstrap, and returns a {limit, source, confidence}
+// BOUND (not a true limit), uses a rule table driven by the model and the
+// plan tokens, and returns a {limit, source, confidence}
 // tuple so callers can render an honest source label in the tooltip.
 //
 // The ordering matters most where every other signal is absent: maximising
@@ -238,8 +238,11 @@ describe('matchRuleTable', () => {
         expect(matchRuleTable(['claude-sonnet-4-5-20250929'], max)).toBeNull();
     });
 
-    it('does NOT match Haiku (no rule for haiku family)', () => {
-        expect(matchRuleTable(['claude-haiku-4-5-20251001'], max)).toBeNull();
+    it.each([
+        ['claude-haiku-4-5-20251001', null],
+        ['claude-haiku-5-5', { limit: 1_000_000, source: 'rule:haiku-5.5+' }],
+    ])('Haiku %s -> %o (1M from 5.5)', (model, expected) => {
+        expect(matchRuleTable([model], max)).toEqual(expected);
     });
 
     it('does NOT match Claude 3 Opus', () => {
@@ -299,7 +302,7 @@ describe('matchRuleTable', () => {
     });
 });
 
-describe('resolveContextWindow — rule table overrides a high observed floor', () => {
+describe('resolveContextWindow - rule table overrides a high observed floor', () => {
     // A session on claude-opus-4-6[1m] whose JSONL has the suffix stripped,
     // whose s1mAccessCache reports hasAccess:false (stale), and whose VS Code
     // selectedModel is "default" has no authoritative signal at all - only the
@@ -311,7 +314,7 @@ describe('resolveContextWindow — rule table overrides a high observed floor', 
             userOverride: 0,
             aliasDeclaredLimit: 0,
             jsonlDeclaredLimit: 0,
-            capabilities: ['claude_max', 'chat'],
+            organizationType: 'claude_max',
             subscriptionType: 'max',
             s1mHasAccess: false, // stale: corroborates nothing, must not block the rule table
             modelIds: ['claude-opus-4-6', 'claude-sonnet-4-6'],
@@ -326,7 +329,6 @@ describe('resolveContextWindow — rule table overrides a high observed floor', 
             userOverride: 0,
             aliasDeclaredLimit: 0,
             jsonlDeclaredLimit: 0,
-            capabilities: null, // no live API data (tokenOnlyMode)
             subscriptionType: 'max',
             s1mHasAccess: false,
             modelIds: ['claude-opus-4-6'],
@@ -339,7 +341,7 @@ describe('resolveContextWindow — rule table overrides a high observed floor', 
         // Prove the ratchet is truly dead: same inputs except observed = 1.1M
         // (implausible but defensive). The rule table still wins.
         const result = resolveContextWindow({
-            capabilities: ['claude_max'],
+            organizationType: 'claude_max',
             modelIds: ['claude-opus-4-6'],
             observedFloor: 1100000,
         });
@@ -351,7 +353,6 @@ describe('resolveContextWindow — rule table overrides a high observed floor', 
         // in the Keychain, so subscriptionType is null), no s1mAccessCache,
         // no live capabilities yet - only oauthAccount.organizationType.
         const result = resolveContextWindow({
-            capabilities: null,
             organizationType: 'claude_max',
             subscriptionType: null,
             s1mHasAccess: null,
@@ -387,7 +388,7 @@ describe('resolveContextWindow — rule table overrides a high observed floor', 
         // a parser that requires one drops the rule match and falls back to
         // 200K.
         const result = resolveContextWindow({
-            capabilities: ['claude_max', 'chat'],
+            organizationType: 'claude_max',
             subscriptionType: 'max',
             s1mHasAccess: false,
             modelIds: ['claude-fable-5'],
@@ -398,11 +399,11 @@ describe('resolveContextWindow — rule table overrides a high observed floor', 
     });
 });
 
-describe('resolveContextWindow — priority order', () => {
+describe('resolveContextWindow - priority order', () => {
     it('user override beats everything', () => {
         const result = resolveContextWindow({
             userOverride: 750000,
-            capabilities: ['claude_max'],
+            organizationType: 'claude_max',
             modelIds: ['claude-opus-4-6'],
             observedFloor: 500000,
         });
@@ -414,7 +415,7 @@ describe('resolveContextWindow — priority order', () => {
     it('alias-declared limit beats rule table', () => {
         const result = resolveContextWindow({
             aliasDeclaredLimit: 2000000,
-            capabilities: ['claude_max'],
+            organizationType: 'claude_max',
             modelIds: ['claude-opus-4-6'],
             observedFloor: 0,
         });
@@ -426,7 +427,7 @@ describe('resolveContextWindow — priority order', () => {
     it('jsonl-declared limit beats rule table', () => {
         const result = resolveContextWindow({
             jsonlDeclaredLimit: 2000000,
-            capabilities: ['claude_max'],
+            organizationType: 'claude_max',
             modelIds: ['claude-opus-4-6[2m]'],
             observedFloor: 0,
         });
@@ -437,7 +438,7 @@ describe('resolveContextWindow — priority order', () => {
 
     it('rule table beats s1m cache when both agree', () => {
         const result = resolveContextWindow({
-            capabilities: ['claude_max'],
+            organizationType: 'claude_max',
             modelIds: ['claude-opus-4-6'],
             s1mHasAccess: true,
             observedFloor: 0,
@@ -448,7 +449,7 @@ describe('resolveContextWindow — priority order', () => {
 
     it('s1m cache fires when rule table has no match', () => {
         const result = resolveContextWindow({
-            capabilities: ['claude_pro'],
+            organizationType: 'claude_pro',
             modelIds: ['claude-haiku-4-5-20251001'],
             s1mHasAccess: true,
             observedFloor: 0,
@@ -461,7 +462,7 @@ describe('resolveContextWindow — priority order', () => {
 
 // The reported symptom of #55: a 1M session reads 200K from its first turn and
 // only corrects itself once usage climbs past 200K and observedFloor snaps.
-describe('resolveContextWindow — issue #55 regression', () => {
+describe('resolveContextWindow - issue #55 regression', () => {
     for (const model of ['claude-opus-5', 'claude-sonnet-5', 'claude-fable-5']) {
         it(`${model} with no plan signal resolves 1M from the first turn`, () => {
             const result = resolveContextWindow({ modelIds: [model], observedFloor: 12000 });
@@ -497,10 +498,9 @@ describe('resolveContextWindow — issue #55 regression', () => {
     });
 });
 
-describe('resolveContextWindow — fallback behaviour', () => {
+describe('resolveContextWindow - fallback behaviour', () => {
     it('unmatched model with no other signal → standard 200K', () => {
         const result = resolveContextWindow({
-            capabilities: ['chat'],
             modelIds: ['claude-haiku-4-5-20251001'],
             observedFloor: 0,
         });
@@ -511,7 +511,6 @@ describe('resolveContextWindow — fallback behaviour', () => {
 
     it('unmatched model with observed > 200K → snap to 1M, inferred', () => {
         const result = resolveContextWindow({
-            capabilities: ['chat'],
             modelIds: ['claude-haiku-4-5-20251001'],
             observedFloor: 250000,
         });
@@ -522,7 +521,7 @@ describe('resolveContextWindow — fallback behaviour', () => {
 
     it('Pro + Opus 4.6 + credits off + low observed → standard 200K', () => {
         const result = resolveContextWindow({
-            capabilities: ['claude_pro'],
+            organizationType: 'claude_pro',
             creditsEnabled: false,
             modelIds: ['claude-opus-4-6'],
             observedFloor: 0,
@@ -534,7 +533,7 @@ describe('resolveContextWindow — fallback behaviour', () => {
     it('Pro + credits off + explicit [1m] alias wins → 1M authoritative', () => {
         const result = resolveContextWindow({
             aliasDeclaredLimit: 1000000,
-            capabilities: ['claude_pro'],
+            organizationType: 'claude_pro',
             creditsEnabled: false,
             modelIds: ['claude-opus-4-6'],
             observedFloor: 0,
@@ -546,7 +545,7 @@ describe('resolveContextWindow — fallback behaviour', () => {
 
     it('Max + Haiku → no rule match → standard 200K (Haiku not in rules)', () => {
         const result = resolveContextWindow({
-            capabilities: ['claude_max'],
+            organizationType: 'claude_max',
             modelIds: ['claude-haiku-4-5-20251001'],
             observedFloor: 0,
         });
@@ -556,7 +555,7 @@ describe('resolveContextWindow — fallback behaviour', () => {
 
     it('Max + Opus 3 → no rule match (minVersion fails) → standard', () => {
         const result = resolveContextWindow({
-            capabilities: ['claude_max'],
+            organizationType: 'claude_max',
             modelIds: ['claude-3-opus-20240229'],
             observedFloor: 0,
         });
@@ -572,7 +571,7 @@ describe('resolveContextWindow — fallback behaviour', () => {
     });
 });
 
-describe('resolveContextWindow — shape contract', () => {
+describe('resolveContextWindow - shape contract', () => {
     it('always returns {limit, source, confidence}', () => {
         const result = resolveContextWindow({});
         expect(result).toHaveProperty('limit');

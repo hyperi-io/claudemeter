@@ -101,18 +101,78 @@ function resetTranscriptCache() {
 // file and all of it lands in cache_creation. Measured 32K against a real
 // 233K prompt in a live session (#54).
 function foldRecord(entry, state) {
+    const ccVersion = typeof entry.version === 'string' ? entry.version : null;
+    const boundary = entry.type === 'system' && entry.subtype === 'compact_boundary' && !entry.isSidechain;
+    const prompt = boundary ? null : promptOf(entry);
+    if (!boundary && !prompt) return;
+    const id = prompt ? entry.message.id || null : null;
+
+    // Read backward, the newest record's numbers stand: older ones supply only
+    // the model and the context of the API call before it.
+    if (state.backward && state.latest) {
+        const latest = state.latest;
+        if (prompt && !latest.model) {
+            latest.model = entry.message.model || null;
+            latest.ccVersion = latest.ccVersion || ccVersion;
+        }
+        if (latest.prevContext === undefined) {
+            if (boundary) latest.prevContext = null;
+            else if (!id || id !== latest.messageId) latest.prevContext = prompt.contextTotal;
+        }
+        return;
+    }
+
+    // A compact resets the context to the summary kept, so a manual /compact shows before the next turn.
+    if (boundary) {
+        const post = entry.compactMetadata?.postTokens;
+        state.latest = {
+            contextTotal: typeof post === 'number' && post > 0 ? post : 0,
+            input: 0,
+            cacheRead: 0,
+            cacheCreation: 0,
+            model: state.latest?.model || null,
+            ccVersion: ccVersion || state.latest?.ccVersion || null,
+            lastActivity: Date.parse(entry.timestamp) || null,
+            messageId: null,
+            prevContext: null,
+        };
+        return;
+    }
+
+    // Streamed records of one API call share its message id and its numbers.
+    const prior = state.latest;
+    let prevContext = null;
+    if (prior && id && prior.messageId === id) prevContext = prior.prevContext ?? null;
+    else if (prior && prior.messageId) prevContext = prior.contextTotal;
+
+    state.latest = {
+        ...prompt,
+        model: entry.message.model || null,
+        ccVersion,
+        // Date.parse yields NaN on a missing or malformed stamp, which
+        // `|| null` turns into "unknown". Consumed by the liveness gate in
+        // getCurrentSessionUsage().
+        lastActivity: Date.parse(entry.timestamp) || null,
+        messageId: id,
+        // The previous API call's context since the last compact, undefined while a backward read seeks it.
+        prevContext: state.backward ? undefined : prevContext,
+    };
+}
+
+// A real prompt's token counts, or null for anything else.
+function promptOf(entry) {
     // Synthetic and API-error turns carry a token count without being a real
     // prompt, and one would become the session's whole reported context.
-    if (entry.isApiErrorMessage || entry.message?.model === '<synthetic>') return;
+    if (entry.isApiErrorMessage || entry.message?.model === '<synthetic>') return null;
     // A subagent's turn describes the subagent's context, not this session's.
     // Claude Code keeps them in agent-*.jsonl, which the caller already filters
     // out by name, but a filename convention is not a contract and the flag is
     // free to honour.
-    if (entry.isSidechain) return;
-    if (entry.type !== 'assistant' || !entry.message?.usage) return;
+    if (entry.isSidechain) return null;
+    if (entry.type !== 'assistant' || !entry.message?.usage) return null;
 
     const u = entry.message.usage;
-    if (typeof u.input_tokens !== 'number' || typeof u.output_tokens !== 'number') return;
+    if (typeof u.input_tokens !== 'number' || typeof u.output_tokens !== 'number') return null;
     const input = u.input_tokens || 0;
     const cacheCreation = u.cache_creation_input_tokens || 0;
     const cacheRead = u.cache_read_input_tokens || 0;
@@ -120,19 +180,8 @@ function foldRecord(entry, state) {
     // "Had a prompt", not "hit the cache". The first turn after a miss reports
     // cache_read 0 with a full-size cache_creation, and gating on cache_read
     // hid those sessions entirely.
-    if (contextTotal <= 0) return;
-
-    state.latest = {
-        contextTotal,
-        input,
-        cacheRead,
-        cacheCreation,
-        model: entry.message?.model || null,
-        // Date.parse yields NaN on a missing or malformed stamp, which
-        // `|| null` turns into "unknown". Consumed by the liveness gate in
-        // getCurrentSessionUsage().
-        lastActivity: Date.parse(entry.timestamp) || null,
-    };
+    if (contextTotal <= 0) return null;
+    return { contextTotal, input, cacheRead, cacheCreation };
 }
 
 // Fold one transcript line. A torn or non-JSON line is not a record.
@@ -422,10 +471,11 @@ async function readTranscript(filePath, log) {
         const { cwd, headBytes } = await probeHeadCwd(handle, 0, stats.size);
 
         const readAt = await lastLineEnd(handle, stats.size);
-        const state = { latest: null };
+        const state = { latest: null, backward: true };
         await forEachLineBackward(handle, readAt, (line) => {
             foldLine(line, state);
-            return state.latest !== null;
+            const l = state.latest;
+            return l !== null && l.model !== null && l.prevContext !== undefined;
         });
 
         return await remember(filePath, handle, stats, edges, identity, {
@@ -832,6 +882,8 @@ class ClaudeDataLoader {
                 isActive: !!active,
                 activeSessionCount: activeSessionCount,
                 modelIds: modelIds,
+                ccVersion: active ? active.ccVersion || null : null,
+                prevContextTotal: active ? active.prevContext ?? null : null,
             };
 
         } catch (error) {

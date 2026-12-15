@@ -5,7 +5,7 @@
 
 ![Claudemeter](assets/logo.png)
 > Monitor your Claude Code usage as you go.\
-> Session, weekly and context usage live in your status bar, so you pace yourself instead of simply reacting. Context-rot awareness across every Claude plan.
+> Session, weekly and context usage live in your status bar, so you pace yourself instead of reacting. Context-rot awareness across every Claude plan.
 
 
 ![Tooltip](assets/tooltip.png)
@@ -31,7 +31,7 @@
 
 ## Like Claudemeter?
 
-If it saves you a surprise limit or a context-rot faceplant, a moment to [star it on GitHub](https://github.com/hyperi-io/claudemeter) or leave a [rating on the Marketplace](https://marketplace.visualstudio.com/items?itemName=hypersec.claudemeter&ssr=false#review-details) would be genuinely appreciated. It helps other Claude Code users find it, and it tells us the work is worth carrying on. No pressure either way.
+If it saves you a surprise limit or a context-rot faceplant, a moment to [star it on GitHub](https://github.com/hyperi-io/claudemeter) or leave a [rating on the Marketplace](https://marketplace.visualstudio.com/items?itemName=hypersec.claudemeter&ssr=false#review-details) would be appreciated. It helps other Claude Code users find it, and it tells us the work is worth carrying on. No pressure either way.
 
 ## Claudemeter Browser Login No Longer Required
 
@@ -41,14 +41,14 @@ Claude Code changed - its CLI token can now reach the usage API, which it couldn
 
 Claudemeter automatically detects your context window size - no manual configuration needed.
 
-The context window is a property of the **model**, not the plan. Sonnet 5, Fable 5, and Opus 4.6 and later (4.7, 4.8, 5) run a **1M window on Pro, Max, Team and Enterprise alike** in Claude Code, with no `[1m]` suffix required. Two credit caveats apply and neither is a different window - they gate access to the same 1M: Pro needs usage credits enabled for 1M on **Opus** models, and Sonnet 4.6 needs them on every paid plan bar usage-based Enterprise. Everything else falls back to 200K.
+The context window is a property of the **model**, not the plan. Sonnet 5, Fable 5, Haiku 5.5, and Opus 4.6 and later (4.7, 4.8, 5) run a **1M window on Pro, Max, Team and Enterprise alike** in Claude Code, with no `[1m]` suffix required. Two credit caveats apply and neither is a different window - they gate access to the same 1M: Pro needs usage credits enabled for 1M on **Opus** models, and Sonnet 4.6 needs them on every paid plan bar usage-based Enterprise. Everything else falls back to 200K.
 
 Because Claude Code strips the `[1m]` suffix from model IDs before writing them to session logs, and because Claude Code's own `s1mAccessCache` can go stale, claudemeter can't rely on any single source. Instead it uses a priority chain and labels the result honestly in the tooltip:
 
 1. **User override** - `claudemeter.tokenLimit` setting, if set (authoritative)
 2. **Explicit alias suffix** - `claudeCode.selectedModel: "opus[1m]"` (authoritative)
 3. **JSONL suffix** - a model ID with `[Nm]` in session logs (authoritative, rare in practice)
-4. **Model rule table** - the model family and version from session logs, matched against a data-driven rule table (`opus-4.6+`, `sonnet-5+`, `fable-5+` -> 1M). The plan is read only to apply Anthropic's credit caveats, and a rule is withheld only when the plan is *known* to be affected AND credits are *known* to be off - an unreadable plan never costs you the window
+4. **Model rule table** - the model family and version from session logs, matched against a data-driven rule table (`opus-4.6+`, `sonnet-5+`, `fable-5+`, `haiku-5.5+` -> 1M). The plan is read only to apply Anthropic's credit caveats, and a rule is withheld only when the plan is *known* to be affected AND credits are *known* to be off - an unreadable plan never costs you the window
 5. **Claude Code's `s1mAccessCache`** - used only as a last-resort corroborating signal, never as a negative
 6. **Observed usage snap-to-tier** - if all authoritative signals fail but observed tokens exceed 200K, snap up to the next known tier (200K -> 1M -> 2M) and label the result as `(inferred)`
 7. **Standard fallback** - 200K
@@ -60,7 +60,7 @@ The tooltip shows the source:
 - `Context: 1.0M (inferred)` - from a rule-table match or observed-usage snap
 - `Context: 200K` - standard fallback, no signal
 
-The rule table is future-proof via numeric `minVersion` comparison - when Anthropic ships Opus 4.7 or 5.0 with the same defaults, the existing rules keep matching without a code change. To override auto-detection, set `claudemeter.tokenLimit` to a specific value.
+Rules match on a numeric `minVersion`, so a later point release with the same window needs no code change. To override auto-detection, set `claudemeter.tokenLimit` to a specific value.
 
 ## Why the context-rot meter exists
 
@@ -71,58 +71,7 @@ The rule table is future-proof via numeric `minVersion` comparison - when Anthro
 > before the auto-compact trigger fires, and because the *meaning* of
 > "X% used" changes dramatically with window size.
 
-### Update - Opus 4.8  - Jul 2026
-
-The blue tiers track the *current* model. On Opus 4.8 they sit at **~400K
-(light) / ~650K (dark)** on a 1M window - later than the 4.7-era 300K/500K,
-because 4.8 holds long context far better (it retains ~79% of its 256K
-retrieval score at 1M, vs 4.7's ~52%). There is still no third-party
-depth-binned 4.8 data between 256K and 1M, so the exact positions are a
-judgement call biased conservative for cache-heavy coding use. Full research
-record, anchor numbers, and the re-check log live in
-[docs/context-rot.md](docs/context-rot.md) - first researched 30 May 2026,
-re-checked 7 Jul 2026.
-
-The apples-to-apples progression. GraphWalks BFS F1 is the only metric
-published for all three versions. Higher is better.
-
-| Model    | BFS 256K | BFS 1M | keeps at 1M |
-|----------|----------|--------|-------------|
-| Opus 4.6 | 61.1%    | 16.3%  | ~27%        |
-| Opus 4.7 | 76.9%    | 40.3%  | ~52%        |
-| Opus 4.8 | 85.9%    | 68.1%  | ~79%        |
-
-### What sparked this - Opus 4.7 - May 2026
-
-> **Snapshot framing.** Claudemeter shipped the rot meter in direct
-> response to the Opus 4.7 multi-needle regression. The *specific
-> numbers below* will shift as model implementations improve, degrade,
-> or change - the meter itself stays useful because the *phenomenon*
-> (long-context quality degradation) is durable. Treat this section as
-> the spark and the historical reason, not a live spec.
-
-From Anthropic's own Opus 4.7 model card, MRCR v2 8-needle retrieval
-*at the time of this enhancement (May 2026)*. Different metric to the
-GraphWalks table above - the numbers do not compare. It stops at 4.7 because
-the 4.8 card dropped MRCR.
-
-| Context size | 4.6 (MRCR) | 4.7 (MRCR) |
-|--------------|------------|------------|
-| 256K         | 91.9%      | 59.2%      |
-| 1M           | 78.3%      | 32.2%      |
-
-I wrote articles on how great the Opus 4.6 1m achievement was for 4.6 on 1m
-with so little rot... only to have on egg on my face the very next release with
- such a huge decline. I expect the costs were not acceptable for Anthropic. 
-
-Multi-needle recall - the realistic case when you're juggling several
-rules / files / constraints in one session - collapsed to roughly
-**half** of the 4.6 value at 256K, and to a **third** of it at 1M.
-Single-needle ("find this one thing") still scored ~89% at 1M on 4.7,
-but that's not how most real work uses the model.
-
-Anthropic's own model card conceded Opus 4.6 with 64k extended-thinking
-dominates 4.7 on long-context multi-needle retrieval.
+The blue tiers track the current model. On Opus 4.8 they sit at **~400K (light) / ~650K (dark)** on a 1M window, later than the 4.7-era 300K / 500K, because 4.8 keeps ~79% of its 256K retrieval score at 1M where 4.7 kept ~52%. Nobody has published 4.8 data between 256K and 1M, so the positions are a judgement call biased early for cache-heavy coding use. The benchmarks, the Opus 4.7 regression that started this, and the re-check log are in [docs/context-rot.md](docs/context-rot.md).
 
 ### What this means in practice
 
@@ -145,40 +94,28 @@ everything that doesn't survive the summary is lost from the model's
 working memory. You usually notice it as Claude suddenly forgetting a
 rule from earlier in the session.
 
-Auto-compact is **reserve-based**, not a fixed percentage. It fires
-when only a small fixed number of tokens (~33K) remain in the window.
-The visible percentage at which it fires therefore depends on the
-window size:
+Auto-compact fires about 33K tokens short of the **auto-compact window**, not at a fixed percentage. On native-1M models (Fable, Sonnet 5+, Haiku 5.5, Opus 4.7+) Claude Code's default `auto` window is 400K, so a 1M session compacts near 367K. The Tk gauge draws a `|` among the dots at that point.
 
-| Window | Auto-compact at |
-|--------|-----------------|
-| 200K   | ~83%            |
-| 1M     | ~96.7%          |
+The window comes from, highest first: `CLAUDE_CODE_AUTO_COMPACT_WINDOW`, the `--autocompact` flag, then `autoCompactWindow` (or `modelSettings[model].autoCompactWindow`) in managed, local, project and user settings. `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE` can only move the trigger earlier, and `CLAUDE_CODE_DISABLE_1M_CONTEXT` drops the window to 200K. Claudemeter reads the same sources, including `claudeCode.environmentVariables`, and the tooltip names the one in force.
 
-That's why Claudemeter uses **profile-based thresholds** keyed to your
-detected Claude tier. Yellow and red defaults are expressed as
-*runway in absolute tokens* (yellow = "~20K runway", red = "~5K
-runway"), so they mean the same thing across window sizes:
+Yellow and red are **runway in absolute tokens** to that point, so they mean the same on every window:
 
-| Window | Yellow fires at    | Red fires at       | Auto-compact at |
-|--------|--------------------|--------------------|-----------------|
-| 200K   | 147K used (~74%)   | 162K used (~81%)   | ~167K (~83%)    |
-| 1M     | 947K used (~95%)   | 962K used (~96%)   | ~967K (~97%)    |
+| Window | Auto-compact window | Yellow at  | Red at     | Compacts near |
+|--------|---------------------|------------|------------|---------------|
+| 200K   | 200K                | 147K used  | 162K used  | ~167K         |
+| 1M     | `auto` (400K)       | 347K used  | 362K used  | ~367K         |
+| 1M     | 1M                  | 947K used  | 962K used  | ~967K         |
 
-Red consistently means *"about 5K tokens before auto-compact (roughly
-38K left in the window) - Claude is about to drop its brain, finish
-your thought."* Yellow means *"about 20K tokens before auto-compact
-(roughly 53K left in the window), still safe but heads-up."* On a 200K window each percentage
-point is worth roughly 5x as much absolute runway as on 1M, which is
-why the percentage thresholds differ so much between the two - but
-the *meaning* (token runway to brain-loss) is identical.
+Red means about 5K tokens to go, so finish your thought. Yellow means about 20K, still safe. When a session runs past the configured point without compacting (Claude Code raised the window), the gauge counts to the full window instead.
 
 The blue **rot** tiers (~400K / ~650K used) are about something
 different - quality degradation in long-context multi-step work - and
 apply on any window larger than 200K, because a big window is what
 makes the 400K / 650K frontier reachable in the first place. They are
 not auto-compact warnings, they are "context is getting long enough
-that Claude's recall is going to drift" warnings.
+that Claude's recall is going to drift" warnings. On the default `auto`
+window the session compacts before 400K, so the rot tiers show only
+once the auto-compact window is raised.
 
 ### Built-in profiles
 
@@ -232,13 +169,13 @@ Claudemeter reads the OAuth token Claude Code already stores and calls the same 
 
 The token lives in the shared Claude Code store: the macOS Keychain (`Claude Code-credentials`) or `~/.claude/.credentials.json` elsewhere. Claudemeter reads it fresh each fetch and watches the store, so a token refresh is picked up automatically. It never refreshes or writes the token back, so it can't disturb your Claude Code login - and the usage always matches whichever account Claude Code is on.
 
-Two independent streams feed the status bar. **Web usage** (session / weekly / opus / sonnet / credits) is account-global and shows in any window. The **Tk context gauge** is per-workspace - read live from the current project's Claude Code session - so an empty window (no project) shows the account gauges but no Tk. Transcripts are read in chunks and tailed, so multi-day sessions with transcripts of hundreds of MB are fine. They are read from `~/.claude/projects`, or `<dir>/projects` when `CLAUDE_CONFIG_DIR` is set. In a [remote window](#remote-ssh-wsl-and-container-windows) claudemeter runs on the remote host beside Claude Code and reads the transcripts there. Multiple VS Code windows share a single web-usage fetch per [`claudemeter.usageRefreshSeconds`](#claudemeterusagerefreshseconds) interval, so N windows don't each hit the API and trip its rate limit.
+Two independent streams feed the status bar. **Web usage** (session / weekly / opus / sonnet / credits) is account-global and shows in any window. The **Tk context gauge** is per-workspace - read live from the current project's Claude Code session - so an empty window (no project) shows the account gauges but no Tk. Transcripts are read in chunks and tailed, so multi-day sessions with transcripts of hundreds of MB are fine. They are read from `~/.claude/projects`, or `<dir>/projects` when `CLAUDE_CONFIG_DIR` is set. In a [remote window](#remote-ssh-wsl-and-container-windows) claudemeter runs on the remote host beside Claude Code and reads the transcripts there. Multiple VS Code windows share a single web-usage fetch per [`claudemeter.usageRefreshSeconds`](docs/configuration.md#claudemeterusagerefreshseconds) interval, so N windows don't each hit the API and trip its rate limit.
 
 > **Why not a browser?** An earlier build tried this same OAuth approach first, but back then the Claude Code token wasn't authorised for the usage/account API - so the only option was a `sessionKey` cookie from a real browser login, which meant shipping browser automation and hitting Google's anti-automation SSO block. Anthropic has since granted the token that access, so browserless works now. The browser, the cookie, and `playwright-core` are gone. The extension ships with zero runtime dependencies.
 
 ## Nopilot
 
-Optional quality-of-life extra. Turns off the VSCode Copilot upsell and telemetry. The following settings change:
+Optional quality-of-life extra. Turns off the VSCode Copilot upsell and telemetry. It changes these settings:
 
 | Group | Setting | To |
 | --- | --- | --- |
@@ -260,13 +197,13 @@ Optional quality-of-life extra. Turns off the VSCode Copilot upsell and telemetr
 | | `update.showReleaseNotes` | `false` |
 | | `terminal.integrated.initialHint` | `false` |
 
-`chat.disableAIFeatures` also turns off VS Code's native agent host, so skip that group if you run Claude in the built-in chat view rather than the Claude Code panel. The offer stops once that master switch is set, and `(hide)` turns it off for good via [`claudemeter.nopilot.enabled`](#claudemeternopilotenabled).
+`chat.disableAIFeatures` also turns off VS Code's native agent host, so skip that group if you run Claude in the built-in chat view rather than the Claude Code panel. The offer stops once that master switch is set, and `(hide)` turns it off for good via [`claudemeter.nopilot.enabled`](docs/configuration.md#claudemeternopilotenabled).
 
 ## Installation
 
 ### Prerequisites
 
-- VS Code at or above the floor in `engines.vscode` (`package.json`). The Marketplace enforces it, so an older build simply will not offer the install.
+- VS Code at or above the floor in `engines.vscode` (`package.json`). The Marketplace enforces it, so an older build will not offer the install.
 - Claude Code installed and logged in (the CLI or the official VS Code extension - they share one login). Claudemeter reads that login to show your usage.
 
 ## First-Time Setup
@@ -285,301 +222,21 @@ Switching Claude Code accounts needs no action: the token in the shared store ch
 
 ## Configuration
 
-Open VS Code Settings and search for "Claudemeter" to configure:
-
-### `claudemeter.fetchOnStartup`
-
-- **Type**: Boolean
-- **Default**: `true`
-- **Description**: Automatically fetch usage data when VS Code starts
-
-### `claudemeter.usageRefreshSeconds`
-
-- **Type**: Number
-- **Default**: `120`
-- **Range**: `30-3600` seconds
-- **Description**: How often web usage (session / weekly / opus / sonnet / credits) is refreshed. The account-global usage is fetched once per interval and cached so all VS Code windows share one network call, rather than each hitting the Claude API and tripping its rate limit (429). Raise it if you still see rate-limit errors with many windows open.
-
-### `claudemeter.localRefreshSeconds`
-
-- **Type**: Number
-- **Default**: `10`
-- **Range**: `5-60` seconds
-- **Description**: Local token refresh interval in seconds. Controls how often local Claude Code token data is polled from JSONL files. This is a low-overhead local operation (no web requests). Set higher to reduce CPU usage.
-
-### `claudemeter.tokenLimit`
-
-- **Type**: Number
-- **Default**: `0` (auto-detect)
-- **Range**: `0-2000000`
-- **Description**: Context window token limit override. Set to `0` (default) to auto-detect from Claude Code's model selection. Set manually to force a specific limit.
-
-### `claudemeter.sessionWindowMinutes`
-
-- **Type**: Number
-- **Default**: `10`
-- **Minimum**: `1`
-- **Description**: The live window. The Tk gauge shows the largest session written within this many minutes, so concurrent sub-agent work reflects the heavy orchestrator, not a small sub-task.
-
-### `claudemeter.sessionMaxAgeMinutes`
-
-- **Type**: Number
-- **Default**: `30`
-- **Minimum**: `1`
-- **Description**: The hard deck - max last-modified age for a session file to count at all. The local Claude Code CLI drops an idle session after ~30min and loses its context, so past this a file is treated as dead.
-
-**How the two interoperate:**
-
-- Within `sessionWindowMinutes` (10 min): the largest live session wins.
-- Older than that but within `sessionMaxAgeMinutes` (30 min): nothing is live, so the most-recent file's last value is shown (aged-out fallback).
-- Older than `sessionMaxAgeMinutes` (30 min): all dead - the gauge blanks to `Tk -` and usage reads 0.
-
-Keep `sessionWindowMinutes` <= `sessionMaxAgeMinutes`.
-
-### `claudemeter.tokenOnlyMode`
-
-- **Type**: Boolean
-- **Default**: `false`
-- **Description**: Token-only mode - show only the local Tk context gauge, skip fetching web usage (session / weekly / opus / sonnet / credits) from the Claude API. Takes effect immediately, no reload needed.
-
-### `claudemeter.statusBar.displayMode`
-
-- **Type**: String
-- **Default**: `default`
-- **Options**: `default`, `minimal`, `compact`
-- **Description**: Status bar display mode:
-  - **default**: Full display with reset times (separate panels)
-  - **minimal**: Percentages only (separate panels)
-  - **compact**: All metrics in a single panel
-
-### `claudemeter.statusBar.showScopedWeekly`
-
-- **Type**: Boolean
-- **Default**: `true`
-- **Description**: Show per-model weekly caps in the status bar, one panel each between Wk and Tk (default/minimal modes only). A cap appears only once it is above 0%. These come from the API's own scoped-limit list, so a model Anthropic adds shows up without an extension update.
-
-### `claudemeter.statusBar.showThresholdIcons`
-
-- **Type**: Boolean
-- **Default**: `false`
-- **Description**: Show a warning glyph on a usage gauge that has crossed its warning or error threshold. Off by default - the gauge colour already carries the tier. Does not affect the Claude platform-status or happy-hour panels, which own their own icons.
-
-### `claudemeter.statusBar.thresholdIcons`
-
-- **Type**: Object
-- **Default**: `{}`
-- **Description**: Per-gauge override of `showThresholdIcons`, e.g. `{"session": true, "Fable": false}`. Key is a gauge id (`session`, `weekly`, `scoped`, `credits`) or the model name of a scoped cap. The context gauge (Tk) never draws one - its colour is the signal.
-
-### `claudemeter.gauges.labels`
-
-- **Type**: Object
-- **Default**: `{}`
-- **Description**: Relabel any gauge, e.g. `{"Fable": {"short": "Fbl", "tooltip": "Fable weekly"}}`. Key is a gauge id or a scoped cap's model name; `short` is the status-bar text, `compact` the compact-mode text (falls back to `short`), `tooltip` the tooltip heading. A scoped cap's default short label is derived from its name as two characters - first letter plus the next consonant, so Fable becomes `Fb` - to sit consistently beside `Se`, `Wk` and `Tk`.
-
-### `claudemeter.gauges.definitions`
-
-- **Type**: Object
-- **Default**: `{}`
-- **Description**: Add or redefine a gauge without waiting for a release. Merges over the built-in registry in `src/gauges.js`, one field at a time. A gauge's `source` says where its value comes from: `limitKind` / `limitGroup` match an entry in the API's `limits[]`, `scoped: true` expands into one gauge per matching entry, and `percentPath` / `resetsAtPath` are dot paths to a named field.
-
-### `claudemeter.statusBar.showCredits`
-
-- **Type**: Boolean
-- **Default**: `false`
-- **Description**: Show extra usage (spending cap) in status bar (default/minimal modes only)
-
-### `claudemeter.statusBar.showServiceStatus`
-
-- **Type**: Boolean
-- **Default**: `true`
-- **Description**: Show the Claude Code service status indicator. Displays a warning/error icon if Claude Code or the Claude API it calls is degraded or experiencing an outage. Incidents on other Claude services (claude.ai, the Console) are not shown.
-
-### `claudemeter.happyHour.enabled`
-
-- **Type**: Boolean
-- **Default**: `false`
-- **Description**: Show the happy-hour status-bar panel during Anthropic's off-peak window. Off by default: Anthropic removed the peak-hour limit reduction on Claude Code for Pro and Max on 2026-05-06, so there is no off-peak bonus left to mark. The panel is kept in case peak-hour throttling returns - set `true` and it comes back, and use `claudemeter.happyHour.peakWindow` if the schedule differs.
-
-### `claudemeter.happyHour.icon`
-
-- **Type**: String
-- **Default**: `sparkle`
-- **Options**: `sparkle`, `watch`, `zap`, `star`, `beer`, `cocktail`, `wine`, `champagne`, `martini`, `coffee`, `moon`, `sparkles`, `palm`, `party`, `custom`
-- **Description**: Glyph to render in the happy-hour panel. The first four are monochrome VS Code codicons (inherit the status-bar text colour, stay unobtrusive). The rest are full-colour emoji. Choose `custom` and set `claudemeter.happyHour.customIcon` to use any glyph.
-
-### `claudemeter.happyHour.customIcon`
-
-- **Type**: String
-- **Default**: `""`
-- **Description**: Custom glyph for the happy-hour panel. Only used when `claudemeter.happyHour.icon` is `custom`. Accepts any emoji or `$(codicon-name)` syntax.
-
-### `claudemeter.happyHour.peakWindow`
-
-- **Type**: Object
-- **Default**: `{ "days": [1,2,3,4,5], "start": "05:00", "end": "23:00", "tz": "America/Los_Angeles" }`
-- **Description**: Anthropic's peak-throttling window. Happy hour appears **outside** this window. `days` are `0` (Sunday) through `6` (Saturday). `start` / `end` are `HH:MM` 24-hour format in the given IANA `tz`. Override if Anthropic changes the policy before a claudemeter release ships. Malformed fields fall back to defaults individually (e.g. a bad `tz` still keeps your custom `start` / `end`).
-
-### `claudemeter.statusBar.timeFormat`
-
-- **Type**: String
-- **Default**: `countdown`
-- **Options**: `12hour`, `24hour`, `countdown`
-- **Description**: How to display reset times in the status bar:
-  - **12hour**: 12-hour format with AM/PM (e.g., 2:30 PM)
-  - **24hour**: 24-hour format (e.g., 14:30)
-  - **countdown**: Countdown timer (e.g., 2h 15m)
-- Reset times are worked out from the reset timestamp the Claude API returns, each time the bar redraws. A gauge with no reset timestamp shows `-`.
-
-### `claudemeter.statusBar.usageFormat`
-
-- **Type**: String
-- **Default**: `barCircle` on macOS/Linux, `barLight` on Windows (platform-aware - Windows status-bar fonts often lack the Geometric Shapes glyphs `barCircle` uses, so the default falls back to Block Elements which render reliably). Any explicit user setting overrides the platform default.
-- **Options**: `percent`, `barLight`, `barSolid`, `barSquare`, `barCircle`
-- **Description**: How to display usage values in the status bar:
-  - **percent**: Percentage (e.g., 60%)
-  - **barLight**: Light blocks (e.g., ▓▓▓░░) - universal default for Windows
-  - **barSolid**: Solid blocks (e.g., ███░░)
-  - **barSquare**: Squares (e.g., ■■■□□)
-  - **barCircle**: Circles (e.g., ●●●○○) - default on macOS/Linux
-
-If your chosen style renders unevenly (mismatched cell widths), pick `barLight` or `barSolid` - Block Elements are the most font-portable option across all three platforms.
-
-### `claudemeter.statusBar.tokensDisplay`
-
-- **Type**: String
-- **Default**: `limit` (new in 2.3.3 - previously `both`, auto-migrated to `extended`)
-- **Options**: `bar`, `value`, `extended`, `limit`, `count`
-- **Description**: Controls the **Tk** (token usage) indicator:
-  - **bar**: progress bar / percentage only - `Tk ●●○○○`
-  - **value**: bar + current consumption - `Tk ●●○○○ 518k`
-  - **extended**: bar + current/max - `Tk ●●○○○ 518k/1m` (same rendering as the pre-2.3.3 `both` default)
-  - **limit** _(default)_: bar + max, shown only when greater than the 200K standard context window - `Tk ●●○○○ 1m` on a 1M session, just the bar on a 200K session
-  - **count**: token count only, no bar - `Tk 518k/1m`
-- The max is suppressed when the context window limit is inferred rather than authoritative, so the display doesn't misrepresent an uncertain value.
-- The existing `claudemeter.statusBar.usageFormat` setting still controls the bar/percent half.
-- **Migration**: existing configs with `tokensDisplay: both` are auto-rewritten to `extended` on startup. No visible change for those users.
-
-### `claudemeter.statusBar.alignment`
-
-- **Type**: String
-- **Default**: `right`
-- **Options**: `left`, `right`
-- **Description**: Status bar alignment. Requires window reload to take effect.
-
-### `claudemeter.statusBar.priority`
-
-- **Type**: Number
-- **Default**: `10000`
-- **Range**: `0-1000000`
-- **Description**: Status bar priority. Higher values position items further from the screen edge. The high default keeps the cluster together and clear of VS Code's own items, which sit around 100. Requires window reload to take effect.
-
-### `claudemeter.debug`
-
-- **Type**: Boolean
-- **Default**: `false`
-- **Description**: Enable debug logging to output channel (for troubleshooting). Machine-scoped: a workspace cannot set it, nor `claudemeter.debugLogFile` or `claudemeter.debugLogMaxSizeKB`.
-
-### `claudemeter.debugLogFile`
-
-- **Type**: String
-- **Default**: `""` (writes `~/.config/claudemeter/debug.log` or platform equivalent)
-- **Description**: Path to debug log file. Supports `~` for home directory. The file is created readable by its owner only.
-
-### `claudemeter.debugLogMaxSizeKB`
-
-- **Type**: Number
-- **Default**: `256`
-- **Range**: `64-2048` KB
-- **Description**: Maximum debug log file size in KB. Oldest entries are trimmed when exceeded.
-
-### `claudemeter.thresholds.warning`
-
-- **Type**: Number
-- **Default**: `80`
-- **Range**: `1-100`
-- **Description**: Usage percentage to show warning (yellow) indicator
-
-### `claudemeter.thresholds.error`
-
-- **Type**: Number
-- **Default**: `90`
-- **Range**: `1-100`
-- **Description**: Usage percentage to show error (red) indicator
-
-### `claudemeter.thresholds.session.warning` / `.error`, `claudemeter.thresholds.weekly.warning` / `.error`, `claudemeter.thresholds.credits.warning` / `.error`
-
-- **Type**: Number
-- **Default**: `0`
-- **Range**: `0-100`
-- **Description**: Warning (yellow) and error (red) thresholds for the Se, Wk and credits gauges. `0` inherits `claudemeter.thresholds.warning` / `.error`.
-
-### `claudemeter.thresholds.tokens.warning` / `.error` (deprecated)
-
-- **Type**: Number
-- **Default**: `65` / `75`
-- **Range**: `0-100`
-- **Description**: Deprecated percentage thresholds for the Tk gauge, replaced by token runways (`warningRunwayTokens`, `errorRunwayTokens`) under `claudemeter.thresholds.tokens.profiles`. A value set in your user settings is converted once on startup and then removed.
-
-### `claudemeter.thresholds.scoped.warning` / `.error`
-
-- **Type**: Number
-- **Default**: `0`
-- **Description**: Warning (yellow) and error (red) thresholds for the per-model weekly caps. `0` inherits `claudemeter.thresholds.warning` / `.error`.
-
-### `claudemeter.statusBar.colorMode`
-
-- **Type**: String
-- **Default**: `color`
-- **Options**: `color`, `basic`
-- **Description**: Status-bar decoration mode.
-  - **color** (default): gauge tier colours (rot gradient, warning, error) and, where `claudemeter.statusBar.showThresholdIcons` is on, the Se/Wk warning glyph.
-  - **basic**: every gauge in the default foreground colour, no warning glyphs, and the Tk gauge held at its normal tier, so the tooltip shows no context-rot advice. The tooltip layout is the same in both modes.
-
-### `claudemeter.thresholds.tokens.profileOverride`
-
-- **Type**: String
-- **Default**: `""` (auto-detect)
-- **Description**: Force a specific Tk threshold profile by name. Empty (default) auto-detects from your Claude account signals. Built-in profile names: `pro`, `max-5x`, `max-20x`, `max-unknown`, `team-standard`, `enterprise`, `unknown`. See [Built-in profiles](#built-in-profiles) for what each profile enables.
-
-### `claudemeter.thresholds.tokens.profiles`
-
-- **Type**: Object
-- **Default**: `{}`
-- **Description**: Per-profile threshold overrides (deep-merge semantics - leaf fields merge over the built-in profile, unset fields inherit from the built-in). Example overriding only the warning runway for `max-20x`:
-
-  ```json
-  "claudemeter.thresholds.tokens.profiles": {
-    "max-20x": {
-      "thresholds": {
-        "warningRunwayTokens": 30000
-      }
-    }
-  }
-  ```
-
-### `claudemeter.colors.rotLight`
-
-- **Type**: String (hex colour or `""`)
-- **Default**: `""` (inherits theme colour `claudemeter.rotLight`)
-- **Description**: Custom hex (e.g. `#6ca0c4`) overriding the light-blue rot tier colour. Theme-agnostic - applies to both the status bar and tooltip. Also sets the start of the Tk rot gradient on windows above 200K (default near-white `#eef5fc`).
-
-### `claudemeter.colors.rotDeep`
-
-- **Type**: String (hex colour or `""`)
-- **Default**: `""` (inherits theme colour `claudemeter.rotDeep`)
-- **Description**: Custom hex overriding the dark-blue deep-rot tier colour. Theme-agnostic. Also sets the end of the Tk rot gradient, just before the yellow warning (default deep navy `#163a63`). Set it if Tk fades into a dark blue status bar as context grows.
-
-### `claudemeter.colors.warning`
-
-- **Type**: String (hex colour or `""`)
-- **Default**: `""` (inherits `charts.yellow`)
-- **Description**: Custom hex overriding the warning (yellow) tier colour.
-
-### `claudemeter.colors.error`
-
-- **Type**: String (hex colour or `""`)
-- **Default**: `""` (inherits `claudemeter.outageRed`)
-- **Description**: Custom hex overriding the error (red) tier colour.
+Open VS Code Settings and search for "Claudemeter". The defaults need no changes. Every setting is in [docs/configuration.md](docs/configuration.md), and these are the ones most people reach for:
+
+| Setting | Default | Does |
+| --- | --- | --- |
+| [`claudemeter.usageRefreshSeconds`](docs/configuration.md#claudemeterusagerefreshseconds) | `300` | How often Se / Wk are fetched, shared by every window. Raise it if you see 429s |
+| [`claudemeter.tokenOnlyMode`](docs/configuration.md#claudemetertokenonlymode) | `false` | Show only the Tk gauge and make no web calls |
+| [`claudemeter.tokenLimit`](docs/configuration.md#claudemetertokenlimit) | `0` | Force the context window, `0` detects it |
+| [`claudemeter.statusBar.displayMode`](docs/configuration.md#claudemeterstatusbardisplaymode) | `default` | `default`, `minimal` or `compact` (one panel) |
+| [`claudemeter.statusBar.usageFormat`](docs/configuration.md#claudemeterstatusbarusageformat) | `barCircle` | Percent or one of four bar styles. `barLight` on Windows and remote windows |
+| [`claudemeter.statusBar.tokensDisplay`](docs/configuration.md#claudemeterstatusbartokensdisplay) | `limit` | What the Tk gauge shows beside its bar |
+| [`claudemeter.statusBar.colorMode`](docs/configuration.md#claudemeterstatusbarcolormode) | `color` | `basic` turns off tier colours |
+| [`claudemeter.thresholds.warning`](docs/configuration.md#claudemeterthresholdswarning) / [`.error`](docs/configuration.md#claudemeterthresholdserror) | `80` / `90` | Yellow and red for Se, Wk and credits |
+| [`claudemeter.thresholds.tokens.profiles`](docs/configuration.md#claudemeterthresholdstokensprofiles) | `{}` | Per-profile Tk runway overrides |
+| [`claudemeter.colors.*`](docs/configuration.md#claudemetercolorsrotlight) | `""` | Custom hex per Tk tier |
+| [`claudemeter.debug`](docs/configuration.md#claudemeterdebug) | `false` | Debug log for bug reports |
 
 ## Commands
 
@@ -666,52 +323,3 @@ Originally inspired by [claude-usage-monitor](https://github.com/Gronsten/claude
 
 **Note**: This is an unofficial extension and is not affiliated with Anthropic or Claude.ai.
 
-## Context
-
-### What this is
-
-A VS Code extension (JavaScript, CommonJS, bundled with esbuild) that shows Claude Code session, weekly and context usage in the status bar. It reads Claude Code's own OAuth token and transcripts and never writes to Claude Code's credential store or refreshes its token. It is not a Claude client, and it does not log in for you. System overview: [docs/architecture.md](docs/architecture.md).
-
-### Where things live
-
-| Path | Holds |
-|---|---|
-| `extension.js` | Entry point. Timers, file watchers, commands, wiring |
-| `src/tokenSource.js` | Reads the Claude Code OAuth token (credentials file or macOS Keychain) |
-| `src/oauthFetcher.js`, `src/apiSchema.js` | Usage and profile requests to api.anthropic.com, response parsing |
-| `src/usageCache.js` | Usage cache shared by every window, account-keyed, file-locked |
-| `src/claudeDataLoader.js` | Reads Claude Code JSONL transcripts for the Tk gauge |
-| `src/sessionTracker.js` | `session-data.json` with atomic writes and the file lock |
-| `src/tk/` | Tk profiles, tier thresholds, colours, legacy settings migration |
-| `src/statusBar.js`, `src/tooltipComposer.js` | Status bar items and tooltip markdown |
-| `src/serviceStatus.js` | Claude Code and API component status from status.claude.com |
-| `src/declutter/`, `src/commands/` | Nopilot and the command handlers |
-| `tests/unit/`, `tests/integration/` | Vitest suites. `vscode` is mocked in `tests/__mocks__/vscode.js` |
-
-### Commands that prove a change
-
-| Command | Does |
-|---|---|
-| `npm run build` | esbuild bundle into `dist/extension.js`, which `package.json` `main` points at |
-| `npm run package` | Production bundle, then `vsce package` for a `.vsix` |
-| `npx vitest run` | Unit and integration tests (`npm test` is the same) |
-| `npm run lint` | ESLint over the repo |
-
-Green means the logic holds against a mocked `vscode`. It does not prove the status bar renders in a real window. For that, press F5 (the "Run Extension" launch config) or install the `.vsix`.
-
-### What tends to bite
-
-| Don't | Do | Why |
-|---|---|---|
-| Hand-bump `package.json` `version` or edit `CHANGELOG.md` | Leave both to semantic-release | `.github/workflows/release.yml` runs on every push to `main`, bumps the version, writes the changelog and publishes |
-| Read a transcript with one `readFile` | Go through `claudeDataLoader` | A multi-day transcript outgrows the longest string V8 can hold. It is read in 1 MB chunks, then only the new tail on later reads |
-| Add a runtime dependency | Use Node and VS Code built-ins | The extension ships none. Dev dependencies stay in `devDependencies` |
-| Gate on `vscode.env.remoteName` | Use `clientSideRemoteName()` | `extensionKind` is `["workspace","ui"]`, so in a remote window the host is usually the remote, where every read is correct. Only the client side must leave Tk blank |
-| Refresh or write the OAuth token | Re-read it from the store | Claude Code rotates refresh tokens. A second refresher logs the user out |
-| Edit `src/` and expect a running extension to change | Rebuild first (F5 does it) | The host loads `dist/extension.js` |
-
-### Where this sits
-
-- Reads Claude Code's transcripts under `~/.claude/projects` and its OAuth credentials. Claude Code owns both.
-- Calls `api.anthropic.com` for usage and profile, and `status.claude.com` for service status.
-- Nothing depends on it. It publishes to the VS Code Marketplace as `hypersec.claudemeter`.

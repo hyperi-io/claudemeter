@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach } from 'vitest';
 const vscode = require('vscode');
 const { resolveColor, resolveRotGradient, getColorMode } = require('../../src/colorResolver');
 
-describe('colorResolver — three-layer precedence', () => {
+describe('colorResolver - three-layer precedence', () => {
     beforeEach(() => {
         vscode._resetConfigValues();
     });
@@ -56,7 +56,7 @@ describe('colorResolver — three-layer precedence', () => {
     });
 });
 
-describe('getColorMode — defensive coercion', () => {
+describe('getColorMode - defensive coercion', () => {
     beforeEach(() => {
         vscode._resetConfigValues();
     });
@@ -78,13 +78,21 @@ describe('getColorMode — defensive coercion', () => {
     });
 });
 
-describe('resolveRotGradient — rot ramp anchors', () => {
+describe('resolveRotGradient - rot ramp anchors', () => {
     beforeEach(() => {
         vscode._resetConfigValues();
+        delete vscode.window.activeColorTheme;
     });
 
-    it('defaults to the built-in near-white to deep-navy ramp', () => {
-        expect(resolveRotGradient()).toEqual({ start: '#eef5fc', end: '#163a63' });
+    it.each([
+        [undefined, { start: '#eef5fc', end: '#5b8fc4' }],
+        [2, { start: '#eef5fc', end: '#5b8fc4' }],
+        [3, { start: '#eef5fc', end: '#5b8fc4' }],
+        [1, { start: '#5b8fc4', end: '#163a63' }],
+        [4, { start: '#5b8fc4', end: '#163a63' }],
+    ])('theme kind %s takes its own built-in ramp', (kind, want) => {
+        if (kind !== undefined) vscode.window.activeColorTheme = { kind };
+        expect(resolveRotGradient()).toEqual(want);
     });
 
     it('takes the start from colors.rotLight and the end from colors.rotDeep', () => {
@@ -102,6 +110,6 @@ describe('resolveRotGradient — rot ramp anchors', () => {
     it('ignores a malformed override', () => {
         vscode._setConfigValues({ 'colors.rotDeep': 'navy' });
 
-        expect(resolveRotGradient().end).toBe('#163a63');
+        expect(resolveRotGradient().end).toBe('#5b8fc4');
     });
 });

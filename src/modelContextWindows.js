@@ -8,18 +8,7 @@
 
 // Model ID format from JSONL: "claude-{family}-{major}-{minor}" with optional context suffix
 // e.g. "claude-opus-4-6", "claude-sonnet-4-6[1m]", "claude-opus-4-6[2m]"
-//
-// 1M context is GA (since March 2026) and is the default for Max, Team, and
-// Enterprise on Opus 4.6+, Sonnet 4.6+, and Fable 5+ -- no suffix required.
-// Pro accounts stay at 200K by default (extra-usage pay-as-you-go).
-//
-// Claude Code strips the [1m]/[Nm] suffix before writing model IDs to the
-// JSONL, so JSONL-based detection only works if (a) the user explicitly
-// chose a suffixed alias in the picker AND (b) Claude Code writes it through
-// (rare) - so we can't rely on it.
-//
-// The suffix parser is still here as a future-proof belt-and-braces for when
-// larger contexts (2M, 5M, ...) get added.
+// Claude Code mostly strips the suffix before writing the JSONL, so a suffix is read where one survives.
 //
 // This module is PARSING-ONLY. It turns model IDs and alias strings into
 // {family, version, contextLimit} shapes and pulls out any declared suffix.
@@ -72,10 +61,20 @@ function parseModelId(modelId) {
 
     return {
         family,
+        major,
+        minor: minor ?? 0,
         version: minor !== null ? parseFloat(`${major}.${minor}`) : major,
         contextLimit: parseContextSuffix(match[4]),
         raw: modelId,
     };
+}
+
+// True when a parsed model is at or past `minVersion`, written major.minor
+// (4.6, 5, 5.5). Compared as integers, so 4.10 ranks above 4.6.
+function modelAtLeast(parsed, minVersion) {
+    if (!parsed) return false;
+    const [major, minor = 0] = String(minVersion).split('.').map(n => parseInt(n, 10));
+    return parsed.major > major || (parsed.major === major && parsed.minor >= minor);
 }
 
 // Find the highest context limit declared by any model suffix in the array
@@ -95,6 +94,7 @@ function getHighestDeclaredLimit(modelIds) {
 
 module.exports = {
     parseModelId,
+    modelAtLeast,
     parseModelAlias,
     parseContextSuffix,
     getHighestDeclaredLimit,

@@ -62,9 +62,12 @@ function customTierHex(entry) {
  * @returns {{start: string, end: string}}
  */
 function resolveRotGradient() {
+    const kind = vscode.window?.activeColorTheme?.kind;
+    // ColorThemeKind: 1 Light, 4 HighContrastLight.
+    const ramp = kind === 1 || kind === 4 ? ROT_GRADIENT.light : ROT_GRADIENT.dark;
     return {
-        start: customTierHex(TIER_COLORS.rotLight) || ROT_GRADIENT.start,
-        end: customTierHex(TIER_COLORS.rotDeep) || ROT_GRADIENT.end,
+        start: customTierHex(TIER_COLORS.rotLight) || ramp.start,
+        end: customTierHex(TIER_COLORS.rotDeep) || ramp.end,
     };
 }
 

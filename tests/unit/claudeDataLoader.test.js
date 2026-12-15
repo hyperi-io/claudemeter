@@ -921,3 +921,58 @@ describe('getCurrentSessionUsage - no workspace (empty VS Code window)', () => {
         expect(usage.cacheReadTokens).toBe(0);
     });
 });
+
+// A compact boundary and the API call before the newest one, read in full (backward)
+// and as a tail append (forward); both paths must agree.
+describe('readSessionUsage - compact boundaries and the previous call', () => {
+    let dir;
+    let seq = 0;
+    const turn = (id, cacheRead, model = 'claude-opus-5-5') => JSON.stringify({
+        type: 'assistant',
+        cwd: '/some/project',
+        version: '2.1.340',
+        message: { id, model, usage: { input_tokens: 2, cache_read_input_tokens: cacheRead, output_tokens: 5 } },
+    });
+    const boundary = (postTokens) => JSON.stringify({
+        type: 'system',
+        subtype: 'compact_boundary',
+        version: '2.1.341',
+        timestamp: '2026-12-16T00:00:00.000Z',
+        compactMetadata: { trigger: 'manual', preTokens: 300_002, postTokens },
+    });
+
+    beforeAll(async () => {
+        dir = await fsp.mkdtemp(path.join(os.tmpdir(), 'claudemeter-compact-'));
+    });
+    afterAll(async () => {
+        if (dir) await fsp.rm(dir, { recursive: true, force: true });
+    });
+    beforeEach(() => resetTranscriptCache());
+
+    const cases = [
+        ['a boundary last shows its postTokens and keeps the model', [turn('a', 300_000), boundary(20_000)],
+            { contextTotal: 20_000, model: 'claude-opus-5-5', prevContext: null, ccVersion: '2.1.341' }],
+        ['a turn after a boundary has no previous call', [turn('a', 300_000), boundary(20_000), turn('b', 40_000)],
+            { contextTotal: 40_002, prevContext: null }],
+        ['the previous distinct call', [turn('a', 100_000), turn('b', 200_000)],
+            { contextTotal: 200_002, prevContext: 100_002 }],
+        ['streamed duplicates are one call', [turn('a', 100_000), turn('b', 200_000), turn('b', 200_000)],
+            { contextTotal: 200_002, prevContext: 100_002 }],
+        ['a boundary with no postTokens reads as zero', [turn('a', 1_000), boundary(undefined)],
+            { contextTotal: 0, model: 'claude-opus-5-5' }],
+    ];
+
+    it.each(cases)('%s (full read)', async (_name, lines, expected) => {
+        const file = path.join(dir, `f${seq++}.jsonl`);
+        fs.writeFileSync(file, lines.join('\n') + '\n', 'utf-8');
+        expect(await readSessionUsage(file)).toMatchObject(expected);
+    });
+
+    it.each(cases)('%s (tail read)', async (_name, lines, expected) => {
+        const file = path.join(dir, `t${seq++}.jsonl`);
+        fs.writeFileSync(file, lines[0] + '\n', 'utf-8');
+        await readSessionUsage(file);
+        fs.appendFileSync(file, lines.slice(1).join('\n') + '\n', 'utf-8');
+        expect(await readSessionUsage(file)).toMatchObject(expected);
+    });
+});
