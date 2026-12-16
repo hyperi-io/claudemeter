@@ -10,7 +10,7 @@
 
 ![Tooltip](assets/tooltip.png)
 
-- Token context usage
+- Token context usage, with a `|` where Claude Code auto-compacts (near 367K on a 1M window by default)
 - Session limits (the 5-hour limit, hidden once Anthropic removes it from a verified Ultra account)
 - Weekly limits
 - Limit consumption and reset times
@@ -24,6 +24,8 @@
 ## Status Bar Default
 
 ![Status Bar Default](assets/status-bar-default.png)
+
+The `|` in Tk marks the auto-compact point. Yellow and red count down to it, as [the tier table](#how-yellow--red-defaults-differ-by-account-tier) shows.
 
 ## Status Bar All Warnings
 

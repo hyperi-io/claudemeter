@@ -234,6 +234,15 @@ def main():
         "--font", default=DEFAULT_FONT, help=f"TTF font (default {DEFAULT_FONT})"
     )
     ap.add_argument(
+        "--bold-font",
+        help="TTF for the bold name, for a font family with no weight axis",
+    )
+    ap.add_argument(
+        "--font-px",
+        type=float,
+        help="font size in pixels, overriding the cap-height estimate",
+    )
+    ap.add_argument(
         "--box",
         type=int,
         nargs=4,
@@ -251,13 +260,15 @@ def main():
     src = os.path.abspath(os.path.expanduser(args.src))
     out = os.path.abspath(os.path.expanduser(args.out))
     font_path = os.path.abspath(os.path.expanduser(args.font))
+    bold_path = os.path.abspath(os.path.expanduser(args.bold_font or args.font))
     name = sanitise(args.name, "name")
     email = sanitise(args.email, "email")
 
     if not os.path.isfile(src):
         die(f"input not found: {src}")
-    if not os.path.isfile(font_path):
-        die(f"font not found: {font_path}")
+    for p in (font_path, bold_path):
+        if not os.path.isfile(p):
+            die(f"font not found: {p}")
     if os.path.abspath(out) == src and not args.force:
         die("refusing to overwrite the input; choose a different --out or pass --force")
 
@@ -268,10 +279,10 @@ def main():
     y0, y1 = find_identity_line(px, w, h)
     bg, ink, link = sample_colours(px, w, y0, y1)
     left, cap_top, baseline, old_right = measure_geometry(px, w, y0, y1, bg)
-    font_px = max(8, round((baseline - cap_top) / SF_CAP_RATIO))
+    font_px = args.font_px or max(8, round((baseline - cap_top) / SF_CAP_RATIO))
 
     reg = load_face(font_path, font_px, bold=False)
-    bold = load_face(font_path, font_px, bold=True)
+    bold = load_face(bold_path, font_px, bold=True)
 
     draw = ImageDraw.Draw(img)
     segments = [
