@@ -1,3 +1,10 @@
+## [2.5.27](https://github.com/hyperi-io/claudemeter/compare/v2.5.26...v2.5.27) (2026-12-16)
+
+
+### Bug Fixes
+
+* **deps:** hold semantic-release below 26, fix the Node guard ([39ecfc0](https://github.com/hyperi-io/claudemeter/commit/39ecfc0ea00a659d7067806eac5000de86e0fc18))
+
 ## [2.5.26](https://github.com/hyperi-io/claudemeter/compare/v2.5.25...v2.5.26) (2026-12-16)
 
 
