@@ -1,3 +1,10 @@
+## [2.5.26](https://github.com/hyperi-io/claudemeter/compare/v2.5.25...v2.5.26) (2026-12-16)
+
+
+### Bug Fixes
+
+* **deps:** update semver 7.8.6, actions and Renovate Node cap ([92e522a](https://github.com/hyperi-io/claudemeter/commit/92e522a77e40417bf7bb75c14357103caa0828c1))
+
 ## [2.5.25](https://github.com/hyperi-io/claudemeter/compare/v2.5.24...v2.5.25) (2026-12-15)
 
 
