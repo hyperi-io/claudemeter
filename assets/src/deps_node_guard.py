@@ -99,7 +99,7 @@ def renovate_cap():
     cfg = read_json("renovate.json") or {}
     for rule in cfg.get("packageRules", []):
         ds = rule.get("matchDatasources", [])
-        names = rule.get("matchPackageNames", [])
+        names = rule.get("matchPackageNames", []) + rule.get("matchDepNames", [])
         if "node" in names or "node-version" in ds:
             m = re.search(r"<\s*(\d+)", rule.get("allowedVersions", ""))
             if m:
