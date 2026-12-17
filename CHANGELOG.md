@@ -1,3 +1,11 @@
+## [2.5.29](https://github.com/hyperi-io/claudemeter/compare/v2.5.28...v2.5.29) (2026-12-17)
+
+
+### Bug Fixes
+
+* **context:** 1M on Opus 4.7+ without Pro credits ([9f1babc](https://github.com/hyperi-io/claudemeter/commit/9f1babcd3c87c6b6745482759654ea2286b69a2d))
+* **profiles:** name the Max and Ultra profiles ([2d9303e](https://github.com/hyperi-io/claudemeter/commit/2d9303e313dcc6330e87f46b312527407f67bbf4))
+
 ## [2.5.28](https://github.com/hyperi-io/claudemeter/compare/v2.5.27...v2.5.28) (2026-12-17)
 
 
