@@ -307,7 +307,7 @@ class SessionTracker {
     // tokenLimit: resolved limit in tokens (falls back to getTokenLimit() if null)
     // resolvedMeta: optional {source, confidence} from contextWindowResolver,
     //               persisted alongside the limit so the tooltip can show
-    //               where the value came from (e.g. 'rule:max-opus-4.6+',
+    //               where the value came from (e.g. 'rule:opus-4.7+',
     //               'inferred', 'standard').
     async updateTokens(tokensUsed, tokenLimit = null, resolvedMeta = null) {
         const limit = tokenLimit || getTokenLimit();

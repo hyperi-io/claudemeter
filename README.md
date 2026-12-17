@@ -46,14 +46,14 @@ Claude Code changed - its CLI token can now reach the usage API, which it couldn
 
 Claudemeter automatically detects your context window size - no manual configuration needed.
 
-The context window is a property of the **model**, not the plan. Sonnet 5, Fable 5, Haiku 5.5, and Opus 4.6 and later (4.7, 4.8, 5) run a **1M window on Pro, Max, Team and Enterprise alike** in Claude Code, with no `[1m]` suffix required. Two credit caveats apply and neither is a different window - they gate access to the same 1M: Pro needs usage credits enabled for 1M on **Opus** models, and Sonnet 4.6 needs them on every paid plan bar usage-based Enterprise. Everything else falls back to 200K.
+The context window is a property of the **model**, not the plan. Opus 4.7 and later (4.8, 5, 5.5), Sonnet 5 and later, Fable and Haiku 5.5 run a **1M window on every plan** in Claude Code, with no `[1m]` suffix required. Opus 4.6 and Sonnet 4.6 reach the same 1M only through their `[1m]` variant, and two credit caveats gate it: Pro needs usage credits enabled for Opus 4.6, and Sonnet 4.6 needs them on every paid plan bar usage-based Enterprise. Everything else falls back to 200K.
 
 Because Claude Code strips the `[1m]` suffix from model IDs before writing them to session logs, and because Claude Code's own `s1mAccessCache` can go stale, claudemeter can't rely on any single source. Instead it uses a priority chain and labels the result honestly in the tooltip:
 
 1. **User override** - `claudemeter.tokenLimit` setting, if set (authoritative)
 2. **Explicit alias suffix** - `claudeCode.selectedModel: "opus[1m]"` (authoritative)
 3. **JSONL suffix** - a model ID with `[Nm]` in session logs (authoritative, rare in practice)
-4. **Model rule table** - the model family and version from session logs, matched against a data-driven rule table (`opus-4.6+`, `sonnet-5+`, `fable-5+`, `haiku-5.5+` -> 1M). The plan is read only to apply Anthropic's credit caveats, and a rule is withheld only when the plan is *known* to be affected AND credits are *known* to be off - an unreadable plan never costs you the window
+4. **Model rule table** - the model family and version from session logs, matched against a data-driven rule table (`opus-4.7+`, `opus-4.6+`, `sonnet-5+`, `sonnet-4.6+`, `fable-5+`, `haiku-5.5+` -> 1M). The plan is read only to apply Anthropic's credit caveats, and a rule is withheld only when the plan is *known* to be affected AND credits are *known* to be off - an unreadable plan never costs you the window
 5. **Claude Code's `s1mAccessCache`** - used only as a last-resort corroborating signal, never as a negative
 6. **Observed usage snap-to-tier** - if all authoritative signals fail but observed tokens exceed 200K, snap up to the next known tier (200K -> 1M -> 2M) and label the result as `(inferred)`
 7. **Standard fallback** - 200K

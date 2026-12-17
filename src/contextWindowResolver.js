@@ -75,9 +75,17 @@ const KNOWN_CONTEXT_TIERS = [200000, 1000000, 2000000];
 // plan-and-credits caveat. E.g. "2M on Opus but only during business hours"
 // would require a code change.
 const CONTEXT_WINDOW_RULES = [
-    // 1M on current-generation Opus (4.6 and later) on every paid plan. Pro
-    // reaches it only with usage credits enabled; Max, Team and Enterprise get
-    // it automatically. Source: support.claude.com 8606394.
+    // 1M by default on Opus 4.7+ on every plan, no credits condition.
+    // Source: code.claude.com/docs/en/model-config, "Extended context".
+    {
+        family: 'opus',
+        minVersion: 4.7,
+        limit: 1_000_000,
+        source: 'rule:opus-4.7+',
+    },
+    // Opus 4.6 reaches 1M only through its [1m] variant, which Claude Code strips
+    // from the logged model id. Pro needs usage credits for it, other paid plans
+    // get it with the subscription. Source: as above.
     {
         family: 'opus',
         minVersion: 4.6,

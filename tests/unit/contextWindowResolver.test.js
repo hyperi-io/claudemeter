@@ -262,25 +262,31 @@ describe('matchRuleTable', () => {
     });
 
     describe('credits caveat', () => {
-        it('withholds Opus 1M from Pro when credits are known off', () => {
-            expect(matchRuleTable(['claude-opus-5'], { ...pro, creditsEnabled: false })).toBeNull();
+        it('withholds Opus 4.6 1M from Pro when credits are known off', () => {
+            expect(matchRuleTable(['claude-opus-4-6'], { ...pro, creditsEnabled: false })).toBeNull();
         });
 
-        it('grants Opus 1M to Pro when credits are on', () => {
-            const result = matchRuleTable(['claude-opus-5'], { ...pro, creditsEnabled: true });
+        it('grants Opus 4.6 1M to Pro when credits are on', () => {
+            const result = matchRuleTable(['claude-opus-4-6'], { ...pro, creditsEnabled: true });
             expect(result.limit).toBe(1000000);
         });
 
         // A signal we cannot read must not cost the user their window - that
         // failure mode is the whole of #55.
-        it('grants Opus 1M to Pro when the credit state is unknown', () => {
-            expect(matchRuleTable(['claude-opus-5'], pro).limit).toBe(1000000);
+        it('grants Opus 4.6 1M to Pro when the credit state is unknown', () => {
+            expect(matchRuleTable(['claude-opus-4-6'], pro).limit).toBe(1000000);
         });
 
-        it('never applies the Opus caveat to Max', () => {
-            const result = matchRuleTable(['claude-opus-5'], { ...max, creditsEnabled: false });
+        it('never applies the Opus 4.6 caveat to Max', () => {
+            const result = matchRuleTable(['claude-opus-4-6'], { ...max, creditsEnabled: false });
             expect(result.limit).toBe(1000000);
         });
+
+        it.each(['claude-opus-4-7', 'claude-opus-5', 'claude-opus-5-5'])(
+            'grants %s 1M to Pro with credits off (native 1M, no caveat)', (model) => {
+                expect(matchRuleTable([model], { ...pro, creditsEnabled: false }))
+                    .toEqual({ limit: 1_000_000, source: 'rule:opus-4.7+' });
+            });
 
         it('applies the Sonnet 4.6 caveat to Max as well as Pro', () => {
             expect(matchRuleTable(['claude-sonnet-4-6'], { ...max, creditsEnabled: false })).toBeNull();
@@ -487,15 +493,16 @@ describe('resolveContextWindow - issue #55 regression', () => {
         expect(low.source).toBe(high.source);
     });
 
-    it('Pro on Opus without credits still reads 200K (Anthropic caveat)', () => {
-        const result = resolveContextWindow({
-            subscriptionType: 'pro',
-            creditsEnabled: false,
-            modelIds: ['claude-opus-5'],
-            observedFloor: 0,
+    it.each([['claude-opus-4-6', STANDARD_LIMIT], ['claude-opus-5-5', 1_000_000]])(
+        'Pro without credits on %s reads %i (the caveat is Opus 4.6 only)', (model, limit) => {
+            const result = resolveContextWindow({
+                subscriptionType: 'pro',
+                creditsEnabled: false,
+                modelIds: [model],
+                observedFloor: 0,
+            });
+            expect(result.limit).toBe(limit);
         });
-        expect(result.limit).toBe(STANDARD_LIMIT);
-    });
 });
 
 describe('resolveContextWindow - fallback behaviour', () => {

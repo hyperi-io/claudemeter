@@ -508,7 +508,7 @@
           ],
           "enumDescriptions": [
             "Auto-detect from your Claude account.",
-            "Pro. 1M in Claude Code on Sonnet 5 / Fable 5, and on Opus once usage credits are enabled.",
+            "Pro. 1M in Claude Code on Opus 4.7+, Sonnet 5+ and Fable, and on Opus 4.6 once usage credits are enabled.",
             "Max 5x. 1M in Claude Code, no credits needed.",
             "Max 20x. 1M in Claude Code, no credits needed.",
             "Max plan, rate-limit tier not detected. Same thresholds as the known Max tiers.",
