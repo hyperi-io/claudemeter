@@ -203,6 +203,11 @@ Optional quality-of-life extra. Turns off the VSCode Copilot upsell and telemetr
 
 ## Installation
 
+- VS Code: [hypersec.claudemeter](https://marketplace.visualstudio.com/items?itemName=hypersec.claudemeter) on the Visual Studio Marketplace.
+- VSCodium, Cursor, Windsurf, code-server and other editors that install from Open VSX: [hyperi.claudemeter](https://open-vsx.org/extension/hyperi/claudemeter).
+
+Both are the same build. HyperSec was our name before the rebrand, and a Marketplace publisher ID can't be renamed.
+
 ### Prerequisites
 
 - VS Code at or above the floor in `engines.vscode` (`package.json`). The Marketplace enforces it, so an older build will not offer the install.
