@@ -157,7 +157,7 @@ jobs:
         env:
           VSCE_PAT: ${{ secrets.VSCE_PAT }}
           VSIX_FILE: ${{ steps.vsix.outputs.filename }}
-        run: npx @vscode/vsce publish --packagePath "$VSIX_FILE"
+        run: npx @vscode/vsce publish --skip-duplicate --packagePath "$VSIX_FILE"
 
       - name: Publish to Open VSX
         # The registry VSCodium, Cursor, Windsurf, Gitpod and code-server install from.
@@ -172,7 +172,7 @@ jobs:
           npm pkg set publisher=hyperi
           mkdir -p openvsx
           npm run package -- --out "$OPENVSX_FILE"
-          npx --no-install ovsx publish --trusted-publishing --packagePath "$OPENVSX_FILE"
+          npx --no-install ovsx publish --trusted-publishing --skip-duplicate --packagePath "$OPENVSX_FILE"
 
       - name: Summary
         env:
