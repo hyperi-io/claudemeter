@@ -202,7 +202,7 @@ function registerSimulatorCommands(context, performFetch) {
         }),
         quickPickCommand({
             id: 'claudemeter.simulate.profileOverride',
-            items: ['live', 'pro', 'max-5x', 'max-20x', 'max-unknown', 'team-standard', 'enterprise', 'unknown'],
+            items: ['live', 'pro', 'max', 'ultra', 'max-unknown', 'team-standard', 'enterprise', 'unknown'],
             placeHolder: 'Force Tk profile',
             onPick: (choice) => simulator.setProfileOverride(choice === 'live' ? null : choice),
             performFetch,

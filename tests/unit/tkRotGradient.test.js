@@ -12,8 +12,8 @@ import { describe, it, expect } from 'vitest';
 const { rotGradientT } = require('../../src/tk/thresholds');
 const { PROFILES } = require('../../src/tk/profiles');
 
-describe('rotGradientT - 1M window (max-20x, rot enabled)', () => {
-    const profile = PROFILES['max-20x'];
+describe('rotGradientT - 1M window (ultra, rot enabled)', () => {
+    const profile = PROFILES.ultra;
     const window = 1_000_000;
     // rotLightTokens = 400_000; yellow threshold = 947_000.
     // zone span = 547_000; midpoint = 673_500.
@@ -59,7 +59,7 @@ describe('rotGradientT - rot disabled / defensive', () => {
     });
 
     it('200K window → null for a rot-capable profile (window-gated)', () => {
-        expect(rotGradientT(150_000, PROFILES['max-20x'], 200_000)).toBeNull();
+        expect(rotGradientT(150_000, PROFILES.ultra, 200_000)).toBeNull();
     });
 
     it('null profile → null', () => {
@@ -73,6 +73,6 @@ describe('rotGradientT - rot disabled / defensive', () => {
     it('degenerate window where yellow <= rot floor → null (no zone)', () => {
         // Tiny window: compactPoint - warningRunway falls below rotLightTokens,
         // so the blue zone collapses and there is nothing to interpolate.
-        expect(rotGradientT(300_000, PROFILES['max-20x'], 250_000)).toBeNull();
+        expect(rotGradientT(300_000, PROFILES.ultra, 250_000)).toBeNull();
     });
 });

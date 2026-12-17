@@ -500,7 +500,7 @@ describe('configuration changes', () => {
         const written = () => vscode._getWrittenValues().find((w) => w.key === 'thresholds.tokens.profiles');
         await until(() => written(), { advanceMs: 1000 });
         // 1M - 70% - 33K reserve.
-        expect(written().value['max-20x'].thresholds.warningRunwayTokens).toBe(267_000);
+        expect(written().value['ultra'].thresholds.warningRunwayTokens).toBe(267_000);
     });
 
     it.each([

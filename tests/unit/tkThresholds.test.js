@@ -47,7 +47,7 @@ describe('getTkLevel - 200K window (Pro / Unknown profiles)', () => {
 });
 
 describe('getTkLevel - 1M window (Max profiles)', () => {
-    const profile = PROFILES['max-20x'];  // standard runway + rot
+    const profile = PROFILES.ultra;  // standard runway + rot
     const window = 1_000_000;
 
     it('low usage (50K) → normal', () => {
@@ -86,7 +86,7 @@ describe('getTkLevel - 1M window (Max profiles)', () => {
 
 // `auto` on a native-1M model: 400K window, trigger 367K, observed preTokens 366.7K-369.4K.
 describe('getTkLevel / compactPointFor - auto-compact window below the context window', () => {
-    const profile = PROFILES['max-20x'];
+    const profile = PROFILES.ultra;
     const window = 1_000_000;
 
     it.each([
@@ -115,7 +115,7 @@ describe('getTkLevel / compactPointFor - auto-compact window below the context w
 
 // Raised-window cases from replaying real transcripts: sessions that went past 367K without compacting.
 describe('resolveCompactPoint', () => {
-    const profile = PROFILES['max-20x'];
+    const profile = PROFILES.ultra;
     const auto = { limit: 1_000_000, profile, compactWindow: 400_000, compactSource: 'auto' };
 
     it.each([
@@ -171,7 +171,7 @@ describe('getTkLevel - defensive', () => {
 });
 
 describe('getTkLevel - boundary inclusive (>=) at every threshold', () => {
-    const profile = PROFILES['max-20x'];
+    const profile = PROFILES.ultra;
     const window = 1_000_000;
 
     it('used exactly at rotLightTokens (400K) → rotLight', () => {

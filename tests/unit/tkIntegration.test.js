@@ -16,7 +16,7 @@ describe('tk integration - detection → profile → level → colour → recomm
             subscriptionType: 'max',
             rateLimitTier: 'default_claude_max_20x',
         });
-        expect(profile.name).toBe('max-20x');
+        expect(profile.name).toBe('ultra');
 
         const level = getTkLevel(700_000, profile, 1_000_000);
         expect(level).toBe('rotDeep');
@@ -48,7 +48,7 @@ describe('tk integration - detection → profile → level → colour → recomm
             subscriptionType: 'max',
             rateLimitTier: 'default_claude_max_5x',
         });
-        expect(profile.name).toBe('max-5x');
+        expect(profile.name).toBe('max');
 
         const level = getTkLevel(962_000, profile, 1_000_000);
         expect(level).toBe('error');

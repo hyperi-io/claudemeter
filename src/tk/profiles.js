@@ -23,7 +23,7 @@
 //
 //                The context window is a property of the MODEL and the
 //                SURFACE, not the plan: in Claude Code every paid plan gets
-//                1M on Sonnet 5 / Fable 5 / Opus 4.6+. Do not reintroduce
+//                1M on Sonnet 5 / Fable 5 / Opus 4.7+. Do not reintroduce
 //                per-plan window assumptions here - contextWindowResolver
 //                owns the window and these profiles only carry thresholds.
 //
@@ -49,13 +49,13 @@ const PROFILES = Object.freeze({
         thresholds: Object.freeze({ ...STANDARD_RUNWAY, ...STANDARD_ROT }),
     }),
 
-    'max-5x': Object.freeze({
-        name: 'max-5x',
+    max: Object.freeze({
+        name: 'max',
         thresholds: Object.freeze({ ...STANDARD_RUNWAY, ...STANDARD_ROT }),
     }),
 
-    'max-20x': Object.freeze({
-        name: 'max-20x',
+    ultra: Object.freeze({
+        name: 'ultra',
         thresholds: Object.freeze({ ...STANDARD_RUNWAY, ...STANDARD_ROT }),
     }),
 
@@ -80,4 +80,24 @@ const PROFILES = Object.freeze({
     }),
 });
 
-module.exports = { PROFILES };
+// Names from before Anthropic renamed Max 5x to Max and Max 20x to Ultra. Settings may still use them.
+const PROFILE_ALIASES = Object.freeze({ 'max-5x': 'max', 'max-20x': 'ultra' });
+
+/** The built-in profile for a name or its old alias, or null. */
+function findProfile(name) {
+    const canonical = PROFILE_ALIASES[name] ?? name;
+    return Object.hasOwn(PROFILES, canonical) ? PROFILES[canonical] : null;
+}
+
+/**
+ * The user's threshold overrides for a profile, from the
+ * `thresholds.tokens.profiles` map. An entry under the profile's own name
+ * wins over one under its old alias.
+ */
+function userThresholds(overrides, profileName) {
+    const aliases = Object.keys(PROFILE_ALIASES).filter((a) => PROFILE_ALIASES[a] === profileName);
+    const merged = Object.assign({}, ...[...aliases, profileName].map((n) => overrides?.[n]?.thresholds));
+    return Object.keys(merged).length ? merged : null;
+}
+
+module.exports = { PROFILES, PROFILE_ALIASES, findProfile, userThresholds };

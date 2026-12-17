@@ -25,16 +25,16 @@ const deepFreeze = (value) => {
 describe('migrateLegacySettings - happy paths', () => {
     beforeEach(() => vscode._resetConfigValues());
 
-    it('migrates legacy 70% warning on 1M window for max-20x profile', async () => {
+    it('migrates legacy 70% warning on 1M window for ultra profile', async () => {
         vscode._setConfigInspectValues('thresholds.tokens.warning', { globalValue: 70 });
         const logger = makeLogger();
-        const profile = PROFILES['max-20x'];
+        const profile = PROFILES.ultra;
 
         const result = await migrateLegacySettings(vscode, 1_000_000, profile, logger);
 
         // 70% of 1M = 700K used -> runway = 1M - 700K - 33K (compactReserve) = 267K
         expect(result.migrated).toEqual(['thresholds.tokens.warning']);
-        expect(lastProfiles()['max-20x'].thresholds.warningRunwayTokens).toBe(267_000);
+        expect(lastProfiles()['ultra'].thresholds.warningRunwayTokens).toBe(267_000);
         expect(profileWrites().at(-1).target).toBe(vscode.ConfigurationTarget.Global);
 
         const writes = vscode._getWrittenValues();
@@ -44,7 +44,7 @@ describe('migrateLegacySettings - happy paths', () => {
 
     it('writes only registered keys', async () => {
         vscode._setConfigInspectValues('thresholds.tokens.warning', { globalValue: 70 });
-        await migrateLegacySettings(vscode, 1_000_000, PROFILES['max-20x'], makeLogger());
+        await migrateLegacySettings(vscode, 1_000_000, PROFILES.ultra, makeLogger());
         const keys = vscode._getWrittenValues().map(w => w.key);
         expect(keys.every(k => k === PROFILES_KEY || k === 'thresholds.tokens.warning')).toBe(true);
     });
@@ -53,14 +53,14 @@ describe('migrateLegacySettings - happy paths', () => {
         vscode._setConfigInspectValues('thresholds.tokens.warning', { globalValue: 70 });
         vscode._setConfigInspectValues(PROFILES_KEY, { globalValue: deepFreeze({
             pro: { thresholds: { errorRunwayTokens: 4_000 } },
-            'max-20x': { rotEnabled: false, thresholds: { errorRunwayTokens: 9_000 } },
+            'ultra': { rotEnabled: false, thresholds: { errorRunwayTokens: 9_000 } },
         }) });
 
-        await migrateLegacySettings(vscode, 1_000_000, PROFILES['max-20x'], makeLogger());
+        await migrateLegacySettings(vscode, 1_000_000, PROFILES.ultra, makeLogger());
 
         expect(lastProfiles()).toEqual({
             pro: { thresholds: { errorRunwayTokens: 4_000 } },
-            'max-20x': { rotEnabled: false, thresholds: { errorRunwayTokens: 9_000, warningRunwayTokens: 267_000 } },
+            'ultra': { rotEnabled: false, thresholds: { errorRunwayTokens: 9_000, warningRunwayTokens: 267_000 } },
         });
     });
 
@@ -81,13 +81,13 @@ describe('migrateLegacySettings - happy paths', () => {
         vscode._setConfigInspectValues('thresholds.tokens.error',   { globalValue: 80 });
         const logger = makeLogger();
 
-        const result = await migrateLegacySettings(vscode, 1_000_000, PROFILES['max-20x'], logger);
+        const result = await migrateLegacySettings(vscode, 1_000_000, PROFILES.ultra, logger);
 
         expect(result.migrated.sort()).toEqual([
             'thresholds.tokens.error',
             'thresholds.tokens.warning',
         ]);
-        expect(lastProfiles()['max-20x'].thresholds).toEqual({
+        expect(lastProfiles()['ultra'].thresholds).toEqual({
             warningRunwayTokens: 267_000,
             errorRunwayTokens: 167_000,
         });
@@ -100,11 +100,11 @@ describe('migrateLegacySettings - idempotency', () => {
     it('does not overwrite when new key already set (idempotency check)', async () => {
         vscode._setConfigInspectValues('thresholds.tokens.warning', { globalValue: 70 });
         vscode._setConfigInspectValues(PROFILES_KEY, {
-            globalValue: { 'max-20x': { thresholds: { warningRunwayTokens: 50_000 } } },  // already user-customised
+            globalValue: { 'ultra': { thresholds: { warningRunwayTokens: 50_000 } } },  // already user-customised
         });
         const logger = makeLogger();
 
-        const result = await migrateLegacySettings(vscode, 1_000_000, PROFILES['max-20x'], logger);
+        const result = await migrateLegacySettings(vscode, 1_000_000, PROFILES.ultra, logger);
 
         expect(result.migrated).toEqual([]);
         expect(result.skipped).toEqual(['thresholds.tokens.warning']);
@@ -115,7 +115,7 @@ describe('migrateLegacySettings - idempotency', () => {
     it('repeat run after successful migration is a no-op (legacy key gone)', async () => {
         // First run: migrate
         vscode._setConfigInspectValues('thresholds.tokens.warning', { globalValue: 70 });
-        await migrateLegacySettings(vscode, 1_000_000, PROFILES['max-20x'], makeLogger());
+        await migrateLegacySettings(vscode, 1_000_000, PROFILES.ultra, makeLogger());
 
         // Simulate second run - legacy key has been deleted (mock cleared via update(undefined))
         vscode._resetWrittenValues();
@@ -123,10 +123,10 @@ describe('migrateLegacySettings - idempotency', () => {
         vscode._setConfigInspectValues('thresholds.tokens.warning', { globalValue: undefined });
         // And the new key has been recorded
         vscode._setConfigInspectValues(PROFILES_KEY, {
-            globalValue: { 'max-20x': { thresholds: { warningRunwayTokens: 267_000 } } },
+            globalValue: { 'ultra': { thresholds: { warningRunwayTokens: 267_000 } } },
         });
 
-        const result = await migrateLegacySettings(vscode, 1_000_000, PROFILES['max-20x'], makeLogger());
+        const result = await migrateLegacySettings(vscode, 1_000_000, PROFILES.ultra, makeLogger());
         expect(result.migrated).toEqual([]);
         expect(vscode._getWrittenValues()).toEqual([]);
     });
@@ -152,7 +152,7 @@ describe('migrateLegacySettings - defensive paths', () => {
         // Legacy key is at default value (no globalValue)
         vscode._setConfigInspectValues('thresholds.tokens.warning', { defaultValue: 65 });
         const logger = makeLogger();
-        const result = await migrateLegacySettings(vscode, 1_000_000, PROFILES['max-20x'], logger);
+        const result = await migrateLegacySettings(vscode, 1_000_000, PROFILES.ultra, logger);
         expect(result.migrated).toEqual([]);
     });
 
@@ -172,7 +172,7 @@ describe('migrateLegacySettings - defensive paths', () => {
             workspaceValue: 75,  // user has a workspace override too
         });
         const logger = makeLogger();
-        const result = await migrateLegacySettings(vscode, 1_000_000, PROFILES['max-20x'], logger);
+        const result = await migrateLegacySettings(vscode, 1_000_000, PROFILES.ultra, logger);
         expect(result.migrated).toEqual(['thresholds.tokens.warning']);
         expect(logger.lines.some(l => l.includes('workspace scope'))).toBe(true);
     });
@@ -183,7 +183,7 @@ describe('migrateLegacySettings - return shape', () => {
 
     it('returns {migrated, skipped} object', async () => {
         vscode._setConfigInspectValues('thresholds.tokens.warning', { globalValue: 70 });
-        const result = await migrateLegacySettings(vscode, 1_000_000, PROFILES['max-20x'], makeLogger());
+        const result = await migrateLegacySettings(vscode, 1_000_000, PROFILES.ultra, makeLogger());
         expect(result).toEqual({ migrated: ['thresholds.tokens.warning'], skipped: [] });
     });
 });

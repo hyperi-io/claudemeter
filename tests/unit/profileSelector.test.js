@@ -1,21 +1,22 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { selectProfile, resetUnknownWarning } from '../../src/tk/profileSelector.js';
+import { findProfile, userThresholds } from '../../src/tk/profiles.js';
 
 describe('selectProfile - happy paths', () => {
     beforeEach(() => resetUnknownWarning());
 
-    it('max + default_claude_max_20x → max-20x', () => {
+    it('max + default_claude_max_20x → ultra', () => {
         expect(selectProfile({
             subscriptionType: 'max',
             rateLimitTier: 'default_claude_max_20x',
-        }).name).toBe('max-20x');
+        }).name).toBe('ultra');
     });
 
-    it('max + default_claude_max_5x → max-5x', () => {
+    it('max + default_claude_max_5x → max', () => {
         expect(selectProfile({
             subscriptionType: 'max',
             rateLimitTier: 'default_claude_max_5x',
-        }).name).toBe('max-5x');
+        }).name).toBe('max');
     });
 
     it('max alone → max-unknown', () => {
@@ -117,7 +118,7 @@ describe('selectProfile - the plan token the code actually receives', () => {
             subscriptionType: 'max',
             rateLimitTier: 'default_claude_max_20x',
             organizationType: 'claude_enterprise',
-        }).name).toBe('max-20x');
+        }).name).toBe('ultra');
     });
 
     it('enterprise outranks pro, as the documented chain orders them', () => {
@@ -127,7 +128,7 @@ describe('selectProfile - the plan token the code actually receives', () => {
 
     it.each([
         [{ organizationType: 'claude_max' }, 'max-unknown'],
-        [{ organizationType: 'claude_max', rateLimitTier: 'default_claude_max_20x' }, 'max-20x'],
+        [{ organizationType: 'claude_max', rateLimitTier: 'default_claude_max_20x' }, 'ultra'],
         [{ organizationType: 'claude_pro' }, 'pro'],
         [{ subscriptionType: 'pro', organizationType: 'claude_max' }, 'pro'],
         [{ subscriptionType: 'pro', organizationType: 'claude_pro' }, 'pro'],
@@ -144,5 +145,33 @@ describe('selectProfile - the plan token the code actually receives', () => {
         selectProfile({ organizationType: 'claude_future' }, { appendLine: (m) => calls.push(m) });
         expect(calls[0]).toContain('claude_future');
         expect(calls[0]).toMatch(/^[\x20-\x7E]*$/);
+    });
+});
+
+describe('old profile names', () => {
+    it.each([
+        ['max-5x', 'max'],
+        ['max-20x', 'ultra'],
+        ['ultra', 'ultra'],
+        ['pro', 'pro'],
+        ['team-premium', null],
+        ['', null],
+        [undefined, null],
+    ])('findProfile(%o) -> %o', (name, expected) => {
+        expect(findProfile(name)?.name ?? null).toBe(expected);
+    });
+
+    it.each([
+        ['old name only', { 'max-20x': { thresholds: { warningRunwayTokens: 30_000 } } }, { warningRunwayTokens: 30_000 }],
+        ['new name wins per field', {
+            'max-20x': { thresholds: { warningRunwayTokens: 30_000, errorRunwayTokens: 9_000 } },
+            ultra: { thresholds: { warningRunwayTokens: 40_000 } },
+        }, { warningRunwayTokens: 40_000, errorRunwayTokens: 9_000 }],
+        ['another profile only', { max: { thresholds: { warningRunwayTokens: 30_000 } } }, null],
+        ['no overrides', {}, null],
+        ['null map', null, null],
+        ['entry without thresholds', { ultra: { rotEnabled: false } }, null],
+    ])('userThresholds for ultra: %s', (_label, overrides, expected) => {
+        expect(userThresholds(overrides, 'ultra')).toEqual(expected);
     });
 });

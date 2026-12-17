@@ -1000,13 +1000,13 @@ function updateStatusBar(item, usageDataIn, activityStats = null, sessionData = 
         const limit = sessionData.tokenUsage.limit;
 
         // Profile selection - simulator override > setting override > detection
-        const { PROFILES } = require('./tk/profiles');
+        const { findProfile, userThresholds } = require('./tk/profiles');
         const simProfile = simulator.getProfileOverride();
         const settingOverride = config.get('thresholds.tokens.profileOverride', '');
-        const effectiveOverride = simProfile || settingOverride;
+        const forcedProfile = findProfile(simProfile || settingOverride);
 
-        if (effectiveOverride && Object.hasOwn(PROFILES, effectiveOverride)) {
-            tokenProfile = PROFILES[effectiveOverride];
+        if (forcedProfile) {
+            tokenProfile = forcedProfile;
         } else {
             tokenProfile = selectProfile({
                 subscriptionType: credentialsInfo?.subscriptionType
@@ -1019,14 +1019,11 @@ function updateStatusBar(item, usageDataIn, activityStats = null, sessionData = 
         }
 
         // Apply per-profile threshold overrides from claudemeter.thresholds.tokens.profiles
-        const userProfileOverrides = config.get('thresholds.tokens.profiles', {});
-        if (userProfileOverrides && userProfileOverrides[tokenProfile.name]?.thresholds) {
+        const overrideThresholds = userThresholds(config.get('thresholds.tokens.profiles', {}), tokenProfile.name);
+        if (overrideThresholds) {
             tokenProfile = {
                 ...tokenProfile,
-                thresholds: {
-                    ...tokenProfile.thresholds,
-                    ...userProfileOverrides[tokenProfile.name].thresholds,
-                },
+                thresholds: { ...tokenProfile.thresholds, ...overrideThresholds },
             };
         }
 

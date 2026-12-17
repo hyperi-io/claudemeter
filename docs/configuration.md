@@ -255,17 +255,17 @@ If your chosen style renders unevenly (mismatched cell widths), pick `barLight` 
 
 - **Type**: String
 - **Default**: `""` (auto-detect)
-- **Description**: Force a specific Tk threshold profile by name. Empty (default) auto-detects from your Claude account signals. Built-in profile names: `pro`, `max-5x`, `max-20x`, `max-unknown`, `team-standard`, `enterprise`, `unknown`. See [Built-in profiles](../README.md#built-in-profiles) for what each profile enables.
+- **Description**: Force a specific Tk threshold profile by name. Empty (default) auto-detects from your Claude account signals. Built-in profile names: `pro`, `max`, `ultra`, `max-unknown`, `team-standard`, `enterprise`, `unknown`. The names from before Anthropic renamed Max 5x to Max and Max 20x to Ultra, `max-5x` and `max-20x`, still work. See [Built-in profiles](../README.md#built-in-profiles) for what each profile enables.
 
 ## `claudemeter.thresholds.tokens.profiles`
 
 - **Type**: Object
 - **Default**: `{}`
-- **Description**: Per-profile threshold overrides (deep-merge semantics - leaf fields merge over the built-in profile, unset fields inherit from the built-in). Example overriding only the warning runway for `max-20x`:
+- **Description**: Per-profile threshold overrides (deep-merge semantics - leaf fields merge over the built-in profile, unset fields inherit from the built-in). Example overriding only the warning runway for `ultra`:
 
   ```json
   "claudemeter.thresholds.tokens.profiles": {
-    "max-20x": {
+    "ultra": {
       "thresholds": {
         "warningRunwayTokens": 30000
       }

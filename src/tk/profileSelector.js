@@ -56,10 +56,10 @@ function selectProfile(signals, logger = null) {
 
     // Most specific first - both subscriptionType AND rateLimitTier set
     if (subscriptionType === 'max' && rateLimitTier === 'default_claude_max_20x') {
-        return PROFILES['max-20x'];
+        return PROFILES['ultra'];
     }
     if (subscriptionType === 'max' && rateLimitTier === 'default_claude_max_5x') {
-        return PROFILES['max-5x'];
+        return PROFILES['max'];
     }
 
     // One field set

@@ -36,11 +36,7 @@ The `|` in Tk marks the auto-compact point. Yellow and red count down to it, as 
 
 ## Like Claudemeter?
 
-If it saves you a surprise limit or a context-rot faceplant, a moment to [star it on GitHub](https://github.com/hyperi-io/claudemeter) or leave a [rating on the Marketplace](https://marketplace.visualstudio.com/items?itemName=hypersec.claudemeter&ssr=false#review-details) would be appreciated. It helps other Claude Code users find it, and it tells us the work is worth carrying on. No pressure either way.
-
-## Claudemeter Browser Login No Longer Required
-
-Claude Code changed - its CLI token can now reach the usage API, which it couldn't before. "It just works" now. Install and it works. So as of v2.5+ claudemeter reads that token directly and drops the browser entirely. This also fixes the Google SSO "browser not secure" block, since there's no automated login window any more ([#49](https://github.com/hyperi-io/claudemeter/issues/49)).
+If it saves you a surprise limit or a context-rot faceplant, a moment to [star it on GitHub](https://github.com/hyperi-io/claudemeter) or leave a [rating on the Marketplace](https://marketplace.visualstudio.com/items?itemName=hypersec.claudemeter&ssr=false#review-details) would be appreciated. It helps other Claude Code users find it, and it tells us the work is worth carrying on.
 
 ## Context Window Detection
 
@@ -129,12 +125,14 @@ Each Claude account tier resolves to a built-in threshold profile:
 | Profile         | Detected by                              |
 |-----------------|------------------------------------------|
 | `pro`           | `subscriptionType='pro'`                 |
-| `max-5x`        | `rateLimitTier='default_claude_max_5x'`  |
-| `max-20x`       | `rateLimitTier='default_claude_max_20x'` |
+| `max`           | `rateLimitTier='default_claude_max_5x'`  |
+| `ultra`         | `rateLimitTier='default_claude_max_20x'` |
 | `max-unknown`   | `subscriptionType='max'` alone           |
 | `team-standard` | plan token `claude_team`                 |
 | `enterprise`    | plan token `claude_enterprise`           |
 | `unknown`       | fallback                                 |
+
+Anthropic renamed Max 5x to Max and Max 20x to Ultra but kept the tier strings. The old profile names `max-5x` and `max-20x` still work in both settings below.
 
 The profile does not decide the window - that comes from the model, per
 Context Window Detection above.
@@ -149,12 +147,12 @@ always is.
 
 ### Customisation
 
-- **Force a profile:** `claudemeter.thresholds.tokens.profileOverride = "max-20x"` etc.
+- **Force a profile:** `claudemeter.thresholds.tokens.profileOverride = "ultra"` etc.
 - **Override individual thresholds:** edit `claudemeter.thresholds.tokens.profiles` deep-merge map. Example:
 
   ```json
   "claudemeter.thresholds.tokens.profiles": {
-    "max-20x": {
+    "ultra": {
       "thresholds": {
         "warningRunwayTokens": 30000
       }
@@ -260,6 +258,11 @@ All commands are available via the Command Palette (`Ctrl+Shift+P` / `Cmd+Shift+
 - **`Claudemeter: Dump State (for bug reports)`** - Print a redacted snapshot of current state (identity, resolved org, token presence, live sessions) to an output channel - attach this to issues to speed up diagnosis
 - **`Claudemeter: Nopilot - Declutter Built-in AI Surfaces`**, **`Nopilot - Hide the Tooltip Offer`**, **`Nopilot - Undo the Last Apply`** - See [Nopilot](#nopilot)
 - **`Claudemeter: Simulate ...`** - Force gauge levels, plan signals and colour modes to preview the status bar. Enabled only while `claudemeter.debug` is on.
+
+## Claudemeter Browser Login No Longer Required
+
+Claude Code changed - its CLI token can now reach the usage API, which it couldn't before. "It just works" now. Install and it works. So as of v2.5+ claudemeter reads that token directly and drops the browser entirely. This also fixes the Google SSO "browser not secure" block, since there's no automated login window any more ([#49](https://github.com/hyperi-io/claudemeter/issues/49)).
+
 
 ## Troubleshooting
 

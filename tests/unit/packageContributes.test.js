@@ -45,10 +45,10 @@ describe('colour settings nothing reads', () => {
 });
 
 describe('Tk profile override', () => {
-    it('offers exactly the built-in profiles, each described, plus auto-detect', () => {
-        const { PROFILES } = require('../../src/tk/profiles');
+    it('offers exactly the built-in profiles and their old names, each described, plus auto-detect', () => {
+        const { PROFILES, PROFILE_ALIASES } = require('../../src/tk/profiles');
         const s = settings['claudemeter.thresholds.tokens.profileOverride'];
-        expect(s.enum).toEqual(['', ...Object.keys(PROFILES)]);
+        expect(s.enum).toEqual(['', ...Object.keys(PROFILES), ...Object.keys(PROFILE_ALIASES)]);
         expect(s.enumDescriptions).toHaveLength(s.enum.length);
     });
 });

@@ -152,10 +152,10 @@ describe('simulator - null returns to live, set/get/clear semantics', () => {
     });
 
     it('roundtrips profileOverride as string', () => {
-        sim.setProfileOverride('max-20x');
-        expect(sim.getProfileOverride()).toBe('max-20x');
+        sim.setProfileOverride('ultra');
+        expect(sim.getProfileOverride()).toBe('ultra');
         sim.setProfileOverride('');
-        expect(sim.getProfileOverride()).toBe('max-20x');  // empty rejected
+        expect(sim.getProfileOverride()).toBe('ultra');  // empty rejected
         sim.setProfileOverride(null);
         expect(sim.getProfileOverride()).toBe(null);
     });

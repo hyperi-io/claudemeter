@@ -499,29 +499,33 @@
           "enum": [
             "",
             "pro",
-            "max-5x",
-            "max-20x",
+            "max",
+            "ultra",
             "max-unknown",
             "team-standard",
             "enterprise",
-            "unknown"
+            "unknown",
+            "max-5x",
+            "max-20x"
           ],
           "enumDescriptions": [
             "Auto-detect from your Claude account.",
             "Pro. 1M in Claude Code on Opus 4.7+, Sonnet 5+ and Fable, and on Opus 4.6 once usage credits are enabled.",
-            "Max 5x. 1M in Claude Code, no credits needed.",
-            "Max 20x. 1M in Claude Code, no credits needed.",
-            "Max plan, rate-limit tier not detected. Same thresholds as the known Max tiers.",
+            "Max (formerly Max 5x). 1M in Claude Code, no credits needed.",
+            "Ultra (formerly Max 20x). 1M in Claude Code, no credits needed.",
+            "Max or Ultra, rate-limit tier not detected. Same thresholds as the known tiers.",
             "Team Standard. 1M in Claude Code, no credits needed.",
             "Enterprise. 1M in Claude Code, same as every other paid plan.",
-            "Detection fallback. Standard thresholds."
+            "Detection fallback. Standard thresholds.",
+            "Old name for max.",
+            "Old name for ultra."
           ],
           "markdownDescription": "Force a specific Tk profile. Empty (default) auto-detects from your Claude account."
         },
         "claudemeter.thresholds.tokens.profiles": {
           "type": "object",
           "default": {},
-          "markdownDescription": "Per-profile threshold overrides. **Deep-merge semantics**: leaf-field values are merged over the built-in profile; unset fields inherit from the built-in.\n\nExample:\n```json\n{\n  \"max-20x\": {\n    \"thresholds\": {\n      \"warningRunwayTokens\": 30000\n    }\n  }\n}\n```\nAbove keeps every other `max-20x` field at its built-in default and only overrides the warning-runway value."
+          "markdownDescription": "Per-profile threshold overrides. **Deep-merge semantics**: leaf-field values are merged over the built-in profile; unset fields inherit from the built-in.\n\nExample:\n```json\n{\n  \"ultra\": {\n    \"thresholds\": {\n      \"warningRunwayTokens\": 30000\n    }\n  }\n}\n```\nAbove keeps every other `ultra` field at its built-in default and only overrides the warning-runway value. The old names `max-5x` and `max-20x` still apply to `max` and `ultra`."
         },
         "claudemeter.colors.rotLight": {
           "type": "string",
