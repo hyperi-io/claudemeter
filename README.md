@@ -1,35 +1,38 @@
-# Claudemeter
+<table>
+<tr>
+<td valign="top" width="334"><img src="assets/tooltip.png" alt="Tooltip" width="334"></td>
+<td valign="top">
 
-[![GitHub Issues](https://img.shields.io/github/issues/hyperi-io/claudemeter)](https://github.com/hyperi-io/claudemeter/issues)
-[![GitHub Stars](https://img.shields.io/github/stars/hyperi-io/claudemeter)](https://github.com/hyperi-io/claudemeter)
+## Claudemeter - Monitor your Claude Code usage as you go
 
-![Claudemeter](assets/logo.png)
-> Monitor your Claude Code usage as you go.\
-> Session, weekly and context usage live in your status bar, so you pace yourself instead of reacting. Context-rot awareness across every Claude plan.
+Session, weekly and context usage live in your status bar, so you pace yourself instead of reacting. Context-rot awareness across every Claude plan.
 
-
-![Tooltip](assets/tooltip.png)
-
-- Token context usage, with a `|` where Claude Code auto-compacts (near 367K on a 1M window by default)
-- Session limits (the 5-hour limit, hidden once Anthropic removes it from a verified Ultra account)
+- Session limits
 - Weekly limits
 - Limit consumption and reset times
-- Claude service status (working, partial outage, major outage)
+- Claude service status
 - Context rot indication
 - Claude session and login all local to device
 - Open source: <https://github.com/hyperi-io/claudemeter>
+
+</td>
+</tr>
+</table>
+
+[![GitHub Issues](https://img.shields.io/github/issues/hyperi-io/claudemeter)](https://github.com/hyperi-io/claudemeter/issues)
+[![GitHub Stars](https://img.shields.io/github/stars/hyperi-io/claudemeter)](https://github.com/hyperi-io/claudemeter)
 
 ---
 
 ## Status Bar Default
 
-![Status Bar Default](assets/status-bar-default.png)
+<img src="assets/status-bar-default.png" alt="Status Bar Default" width="569">
 
 The `|` in Tk marks the auto-compact point. Yellow and red count down to it, as [the tier table](#how-yellow--red-defaults-differ-by-account-tier) shows.
 
 ## Status Bar All Warnings
 
-![Status Bar All Warnings](assets/status-bar-all-warnings.png)
+<img src="assets/status-bar-all-warnings.png" alt="Status Bar All Warnings" width="721">
 
 ## Like Claudemeter?
 

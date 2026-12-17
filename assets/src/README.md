@@ -8,7 +8,7 @@ Ported from Derek's old svg generator py base.
 
 | File | What | Consumed by |
 |------|------|-------------|
-| `logo.svg` / `logo.png` | Horizontal banner (star + wordmark) | `README.md` header |
+| `logo.svg` / `logo.png` | Horizontal banner (star + wordmark) | nothing in the repo (the README shows the tooltip's copy) |
 | `icon.svg` / `icon.png` | Square hero (star + 3 monitoring icons + wordmark) | `package.json` `"icon"` (marketplace/VS Code) |
 
 ## Regenerate
@@ -21,16 +21,10 @@ Needs `rsvg-convert` for the SVG->PNG step (`brew install librsvg`).
 
 ## Design notes
 
-- **Mark**: a 12-arm coral asterisk. Arm thickness/hub are ratios of the arm
-  radius, so the mark is identical at any size.
-- **Wordmark**: Nunito 700, outlined to paths in the SVG (no font dependency
-  at render time). "claude" coral, "meter" teal.
-- **Monitoring icons** (square only): Lucide - `brain-circuit` (tokens),
-  `calendar-days` (weekly), `clock` (session), in teal. Swap the names in
-  `ICONS` to change them.
-- **Colours**: coral `#D97757` (Claude brand) + muted teal `#2FA198`. Both are
-  mid-luminance so the logo reads on light AND dark backgrounds - do not use a
-  dark neutral (it vanishes on dark).
+- The mark is a 12-arm coral asterisk. Arm thickness and hub are ratios of the arm radius, so it looks the same at any size.
+- The wordmark is Nunito 700, outlined to paths in the SVG (no font needed at render time), with "claude" coral and "meter" teal.
+- The square icon adds three teal Lucide icons: `brain-circuit` (tokens), `calendar-days` (weekly) and `clock` (session). Swap the names in `ICONS` to change them.
+- Coral `#D97757` (Claude brand) and muted teal `#2FA198` are both mid-luminance, so the logo reads on light AND dark backgrounds. A dark neutral vanishes on dark.
 
 ## Bundled dependencies
 

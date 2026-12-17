@@ -8,8 +8,8 @@
 //   npm i --no-save playwright-core
 //   node assets/src/screenshots.mjs <outDir>
 //
-// Writes status-bar-default.png and status-bar-all-warnings.png at 1x, and
-// tooltip-raw.png at 2x. The tooltip shows the live account, so redact it with
+// Writes status-bar-default.png, status-bar-all-warnings.png and tooltip-raw.png,
+// all at 2x. The tooltip shows the live account, so redact it with
 // redact.py before it goes anywhere.
 //
 // License:   MIT
@@ -85,7 +85,7 @@ async function launch() {
     });
     const win = await app.firstWindow();
     // A fixed viewport keeps Playwright's screenshots in window pixels once the zoom is applied.
-    await win.setViewportSize({ width: 1600, height: 900 });
+    await win.setViewportSize({ width: 2800, height: 1000 });
     await win.waitForSelector('.part.statusbar', { timeout: 60_000 });
     await win.waitForTimeout(8000);
     return { app, win, profile };
@@ -123,27 +123,47 @@ async function runCommand(win, title, input) {
     await win.waitForTimeout(1500);
 }
 
+// Shots are taken at 2x through Electron's zoom factor. Playwright's clip lands
+// in the wrong place under that zoom, so each one is cut out of a full-window
+// shot, cropped in the window's own canvas. `inset` trims a border.
+async function cropShot(win, box, file, inset = 0) {
+    const full = await win.screenshot();
+    const png = await win.evaluate(async ({ b64, b, pad }) => {
+        const img = new Image();
+        img.src = `data:image/png;base64,${b64}`;
+        await img.decode();
+        const scale = img.width / window.innerWidth;
+        const x = Math.round(b.x * scale) + pad;
+        const y = Math.round(b.y * scale) + pad;
+        const w = Math.round(b.width * scale) - 2 * pad;
+        const h = Math.round(b.height * scale) - 2 * pad;
+        const canvas = new OffscreenCanvas(w, h);
+        canvas.getContext('2d').drawImage(img, x, y, w, h, 0, 0, w, h);
+        const bytes = new Uint8Array(await (await canvas.convertToBlob({ type: 'image/png' })).arrayBuffer());
+        let bin = '';
+        for (const c of bytes) bin += String.fromCharCode(c);
+        return btoa(bin);
+    }, { b64: full.toString('base64'), b: box, pad: inset });
+    fs.writeFileSync(path.join(outDir, file), Buffer.from(png, 'base64'));
+}
+
 async function shootBars() {
     const { app, win } = await launch();
     for (const shot of BAR_SHOTS) {
+        await setZoom(app, win, 1);
         await runCommand(win, 'Simulate — Clear All');
         for (const [title, input] of shot.commands) await runCommand(win, title, input);
         await win.waitForTimeout(2500);
+        await setZoom(app, win, 2);
         const items = await claudemeterItems(win);
         const bar = await (await win.$('.part.statusbar')).boundingBox();
         const x0 = Math.min(...items.map((i) => i.x)) - 6;
         const x1 = Math.max(...items.map((i) => i.x + i.w)) + 6;
-        await win.screenshot({
-            path: path.join(outDir, shot.file),
-            clip: { x: x0, y: bar.y, width: x1 - x0, height: bar.height },
-        });
+        await cropShot(win, { x: x0, y: bar.y, width: x1 - x0, height: bar.height }, shot.file);
     }
     await app.close();
 }
 
-// The tooltip is shot at 2x through Electron's zoom factor. Playwright's clip
-// lands in the wrong place under that zoom, so the hover is cut out of a
-// full-window shot, cropped in the window's own canvas.
 async function shootTooltip() {
     const { app, win } = await launch();
     for (const [title, input] of [...DEFAULTS, ['Simulate Tokens Used', 200000]]) await runCommand(win, title, input);
@@ -155,26 +175,8 @@ async function shootTooltip() {
     const hover = win.locator('.monaco-hover, .workbench-hover').filter({ visible: true, hasText: /Claudemeter v/ }).last();
     await hover.waitFor({ timeout: 15_000 });
     await win.waitForTimeout(1200);
-    const box = await hover.boundingBox();
-    const full = await win.screenshot();
-    const png = await win.evaluate(async ({ b64, b }) => {
-        const img = new Image();
-        img.src = `data:image/png;base64,${b64}`;
-        await img.decode();
-        const scale = img.width / window.innerWidth;
-        const inset = 3; // keeps the hover's blue focus border out of redact.py's search for the email link
-        const x = Math.round(b.x * scale) + inset;
-        const y = Math.round(b.y * scale) + inset;
-        const w = Math.round(b.width * scale) - 2 * inset;
-        const h = Math.round(b.height * scale) - 2 * inset;
-        const canvas = new OffscreenCanvas(w, h);
-        canvas.getContext('2d').drawImage(img, x, y, w, h, 0, 0, w, h);
-        const bytes = new Uint8Array(await (await canvas.convertToBlob({ type: 'image/png' })).arrayBuffer());
-        let bin = '';
-        for (const c of bytes) bin += String.fromCharCode(c);
-        return btoa(bin);
-    }, { b64: full.toString('base64'), b: box });
-    fs.writeFileSync(path.join(outDir, 'tooltip-raw.png'), Buffer.from(png, 'base64'));
+    // The inset keeps the hover's blue focus border out of redact.py's search for the email link.
+    await cropShot(win, await hover.boundingBox(), 'tooltip-raw.png', 3);
     await app.close();
 }
 
