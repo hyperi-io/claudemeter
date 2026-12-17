@@ -1,3 +1,10 @@
+## [2.5.28](https://github.com/hyperi-io/claudemeter/compare/v2.5.27...v2.5.28) (2026-12-17)
+
+
+### Bug Fixes
+
+* **simulator:** simulate the auto-compact window ([2a3bcea](https://github.com/hyperi-io/claudemeter/commit/2a3bcea49560100608127f8a173daa014197463c))
+
 ## [2.5.27](https://github.com/hyperi-io/claudemeter/compare/v2.5.26...v2.5.27) (2026-12-16)
 
 
