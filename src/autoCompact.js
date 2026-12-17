@@ -206,6 +206,7 @@ function resolveAutoCompactWindow(opts = {}) {
 
 module.exports = {
     resolveAutoCompactWindow,
+    AUTO_NATIVE_WINDOW,
     parseWindow,
     canonicalModel,
     isNative1M,

@@ -178,6 +178,12 @@
         "category": "Claudemeter (debug)"
       },
       {
+        "command": "claudemeter.simulate.compactWindow",
+        "title": "Claudemeter: Simulate Auto-Compact Window",
+        "enablement": "config.claudemeter.debug",
+        "category": "Claudemeter (debug)"
+      },
+      {
         "command": "claudemeter.simulate.planSignals",
         "title": "Claudemeter: Simulate Plan Signals",
         "enablement": "config.claudemeter.debug",

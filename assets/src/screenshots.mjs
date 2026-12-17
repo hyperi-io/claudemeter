@@ -25,15 +25,18 @@ const REPO = path.resolve(import.meta.dirname, '..', '..');
 const CODE = process.env.VSCODE_BIN || '/usr/share/code/code';
 const outDir = path.resolve(process.argv[2] || 'screenshots');
 
-// 400K is Claude Code's default auto window on a native-1M model, so the `|`
-// sits where most users see it whatever the local settings say.
-const AUTO_COMPACT_WINDOW = '400000';
+// Claude Code's default compact window, whatever the local settings say, so
+// the `|` sits at 367K and the tooltip names the source as (auto).
+const DEFAULTS = [
+    ['Simulate Context Window', '1m'],
+    ['Simulate Auto-Compact Window', 'auto'],
+];
 
 const BAR_SHOTS = [
     {
         file: 'status-bar-default.png',
         commands: [
-            ['Simulate Context Window', '1m'],
+            ...DEFAULTS,
             ['Simulate Tokens Used', 150000],
             ['Simulate Session %', 'none'],
             ['Simulate Weekly %', 40],
@@ -43,7 +46,7 @@ const BAR_SHOTS = [
     {
         file: 'status-bar-all-warnings.png',
         commands: [
-            ['Simulate Context Window', '1m'],
+            ...DEFAULTS,
             ['Simulate Tokens Used', 362000],
             ['Simulate Session %', 'none'],
             ['Simulate Weekly %', 95],
@@ -54,7 +57,7 @@ const BAR_SHOTS = [
     },
 ];
 
-async function launch(zoomFactor) {
+async function launch() {
     const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'claudemeter-shots-'));
     fs.mkdirSync(path.join(profile, 'user', 'User'), { recursive: true });
     fs.writeFileSync(path.join(profile, 'user', 'User', 'settings.json'), JSON.stringify({
@@ -78,7 +81,6 @@ async function launch(zoomFactor) {
             '--new-window',
             REPO,
         ],
-        env: { ...process.env, CLAUDE_CODE_AUTO_COMPACT_WINDOW: AUTO_COMPACT_WINDOW },
         timeout: 60_000,
     });
     const win = await app.firstWindow();
@@ -86,13 +88,15 @@ async function launch(zoomFactor) {
     await win.setViewportSize({ width: 1600, height: 900 });
     await win.waitForSelector('.part.statusbar', { timeout: 60_000 });
     await win.waitForTimeout(8000);
-    if (zoomFactor !== 1) {
-        await app.evaluate(({ BrowserWindow }, f) => {
-            for (const w of BrowserWindow.getAllWindows()) w.webContents.setZoomFactor(f);
-        }, zoomFactor);
-        await win.waitForTimeout(2000);
-    }
     return { app, win, profile };
+}
+
+// Zoom after the simulate commands run: under zoom they don't reach the extension.
+async function setZoom(app, win, factor) {
+    await app.evaluate(({ BrowserWindow }, f) => {
+        for (const w of BrowserWindow.getAllWindows()) w.webContents.setZoomFactor(f);
+    }, factor);
+    await win.waitForTimeout(2000);
 }
 
 async function claudemeterItems(win) {
@@ -100,7 +104,7 @@ async function claudemeterItems(win) {
         .filter((e) => (e.id || '').toLowerCase().includes('claudemeter'))
         .map((e) => {
             const r = e.getBoundingClientRect();
-            return { x: r.x, y: r.y, w: r.width, h: r.height };
+            return { text: e.innerText.trim(), x: r.x, y: r.y, w: r.width, h: r.height };
         })
         .filter((r) => r.w > 0));
 }
@@ -120,7 +124,7 @@ async function runCommand(win, title, input) {
 }
 
 async function shootBars() {
-    const { app, win } = await launch(1);
+    const { app, win } = await launch();
     for (const shot of BAR_SHOTS) {
         await runCommand(win, 'Simulate — Clear All');
         for (const [title, input] of shot.commands) await runCommand(win, title, input);
@@ -141,9 +145,13 @@ async function shootBars() {
 // lands in the wrong place under that zoom, so the hover is cut out of a
 // full-window shot, cropped in the window's own canvas.
 async function shootTooltip() {
-    const { app, win } = await launch(2);
-    const [first] = await claudemeterItems(win);
-    await win.mouse.move(first.x + first.w / 2, first.y + first.h / 2);
+    const { app, win } = await launch();
+    for (const [title, input] of [...DEFAULTS, ['Simulate Tokens Used', 200000]]) await runCommand(win, title, input);
+    // statusBar.js holds the usage tooltip for 30 s between refreshes.
+    await win.waitForTimeout(32_000);
+    await setZoom(app, win, 2);
+    const label = (await claudemeterItems(win)).find((i) => i.text === 'Claude');
+    await win.mouse.move(label.x + label.w / 2, label.y + label.h / 2);
     const hover = win.locator('.monaco-hover, .workbench-hover').filter({ visible: true, hasText: /Claudemeter v/ }).last();
     await hover.waitFor({ timeout: 15_000 });
     await win.waitForTimeout(1200);

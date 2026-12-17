@@ -99,6 +99,17 @@ describe('simulator - null returns to live, set/get/clear semantics', () => {
         expect(sim.getContextWindow()).toBe(null);
     });
 
+    it('roundtrips compactWindow and rejects a missing window or source', () => {
+        sim.setCompactWindow({ window: 400_000, source: 'auto' });
+        expect(sim.getCompactWindow()).toEqual({ window: 400_000, source: 'auto' });
+        sim.setCompactWindow({ window: 0, source: 'auto' });
+        sim.setCompactWindow({ window: 400_000 });
+        sim.setCompactWindow('auto');
+        expect(sim.getCompactWindow()).toEqual({ window: 400_000, source: 'auto' });
+        sim.clearAll();
+        expect(sim.getCompactWindow()).toBe(null);
+    });
+
     it('roundtrips planSignals with creditsEnabled tri-state', () => {
         sim.setPlanSignals({ subscriptionType: 'pro', organizationType: 'claude_pro', creditsEnabled: false });
         expect(sim.getPlanSignals()).toEqual({
@@ -199,8 +210,8 @@ describe('simulator commands - registration and palette gating', () => {
         return ids;
     };
 
-    it('registers the 13 commands its header names', () => {
-        expect(registeredIds()).toHaveLength(13);
+    it('registers the 14 commands its header names', () => {
+        expect(registeredIds()).toHaveLength(14);
     });
 
     it('hides every simulate command, simulateStatus included, unless debug is on', () => {

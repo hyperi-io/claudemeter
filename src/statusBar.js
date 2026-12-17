@@ -1035,13 +1035,14 @@ function updateStatusBar(item, usageDataIn, activityStats = null, sessionData = 
         const simUsed = simulator.getTokenUsed();
         const effectiveUsed = simUsed !== null ? simUsed : sessionData.tokenUsage.current;
 
+        const simCompact = simulator.getCompactWindow();
         const { compactAt, compactsEarly, compactSource } = resolveCompactPoint({
             used: effectiveUsed,
             limit,
             profile: tokenProfile,
-            compactWindow: sessionData.tokenUsage.compactWindow,
-            compactPct: sessionData.tokenUsage.compactPct ?? null,
-            compactSource: sessionData.tokenUsage.compactSource || null,
+            compactWindow: simCompact?.window ?? sessionData.tokenUsage.compactWindow,
+            compactPct: simCompact ? null : sessionData.tokenUsage.compactPct ?? null,
+            compactSource: simCompact?.source ?? (sessionData.tokenUsage.compactSource || null),
             prevUsed: simUsed !== null ? null : sessionData.tokenUsage.prevContext ?? null,
         });
 
@@ -1136,10 +1137,15 @@ function updateStatusBar(item, usageDataIn, activityStats = null, sessionData = 
     const platformTooltipLines = getServiceStatusTooltipLines();
     const scopedWeekly = getScopedWeekly(usageData);
     const gaugeLabelOverrides = getGaugeLabelOverrides();
+    // Simulated tokens drive the tooltip too, so it agrees with the Tk gauge.
+    const simTokens = simulator.getTokenUsed();
+    const tooltipSession = simTokens !== null && sessionData?.tokenUsage
+        ? { ...sessionData, tokenUsage: { ...sessionData.tokenUsage, current: simTokens } }
+        : sessionData;
 
     const markdownBody = composeTooltip({
         usageData,
-        sessionData,
+        sessionData: tooltipSession,
         credentialsInfo,
         activityStats,
         platformTooltipLines,

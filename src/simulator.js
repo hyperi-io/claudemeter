@@ -18,6 +18,7 @@ let simulatedWeeklyPercent = null;
 let simulatedScopedWeekly = null;       // [{label, percent}], overrides usageData.scopedWeekly
 let simulatedThresholdIcons = null;     // null | true | false, stands in for the global setting
 let simulatedContextWindow = null;      // token count, overrides the resolved window
+let simulatedCompactWindow = null;      // {window, source}, overrides the resolved auto-compact window
 let simulatedPlanSignals = null;        // {subscriptionType, organizationType, creditsEnabled}
 let simulatedCreditsPercent = null;     // 0..100, overrides monthlyCredits.percent
 let simulatedHappyHour = null;          // null | true | false
@@ -101,6 +102,16 @@ function setContextWindow(limit) {
 }
 function getContextWindow() { return simulatedContextWindow; }
 
+// Force the auto-compact window and the source the tooltip names, so a shot
+// or an F5 run shows Claude Code's default whatever the local settings say.
+function setCompactWindow(compact) {
+    if (compact === null) { simulatedCompactWindow = null; return; }
+    const window = clampNonNegative(compact?.window);
+    if (!window || typeof compact.source !== 'string') return;
+    simulatedCompactWindow = { window, source: compact.source };
+}
+function getCompactWindow() { return simulatedCompactWindow; }
+
 // Force the plan signals the context-window rules read, so the credits caveat
 // can be exercised without switching accounts. `creditsEnabled` is tri-state:
 // null means unknown, which grants the window.
@@ -152,6 +163,7 @@ function clearAll() {
     simulatedScopedWeekly = null;
     simulatedThresholdIcons = null;
     simulatedContextWindow = null;
+    simulatedCompactWindow = null;
     simulatedPlanSignals = null;
     simulatedCreditsPercent = null;
     simulatedHappyHour = null;
@@ -167,6 +179,7 @@ module.exports = {
     setScopedWeekly, getScopedWeekly,
     setThresholdIcons, getThresholdIcons,
     setContextWindow, getContextWindow,
+    setCompactWindow, getCompactWindow,
     setPlanSignals, getPlanSignals,
     setCreditsPercent, getCreditsPercent,
     setHappyHour, getHappyHour,

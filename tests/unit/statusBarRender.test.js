@@ -326,6 +326,35 @@ describe('remote windows', () => {
     });
 });
 
+describe('the tooltip names where the auto-compact point comes from', () => {
+    const simulator = require('../../src/simulator');
+    const ONE_M = {
+        tokenUsage: {
+            current: 150_000, limit: 1_000_000, limitConfidence: 'authoritative',
+            compactWindow: 600_000, compactSource: 'modelSettings',
+        },
+    };
+    afterEach(() => simulator.clearAll());
+
+    it.each([
+        ['live settings', null, 'Auto-compacts near 567.0K (modelSettings)'],
+        ['the simulated default', { window: 400_000, source: 'auto' }, 'Auto-compacts near 367.0K (auto)'],
+    ])('%s', (_name, compact, line) => {
+        simulator.setCompactWindow(compact);
+        const panels = freshPanels();
+        updateStatusBar(null, usage(), null, ONE_M, null);
+        expect(tip(panels.label)).toContain(line);
+    });
+
+    it('shows simulated tokens, so it agrees with the gauge', () => {
+        simulator.setTokenUsed(200_000);
+        const panels = freshPanels();
+        updateStatusBar(null, usage(), null, ONE_M, null);
+        expect(tip(panels.label)).toContain('Current context - 20%');
+        expect(tip(panels.label)).toContain('Tokens 200.0K / 1.0M');
+    });
+});
+
 describe('the rate link follows the registry the build came from', () => {
     afterEach(() => setSelfExtension(null));
 

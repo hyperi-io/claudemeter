@@ -1,6 +1,6 @@
 // Project:   Claudemeter
 // File:      commands/simulator.js
-// Purpose:   Register the 13 dev-only F5 simulator commands.
+// Purpose:   Register the 14 dev-only F5 simulator commands.
 //
 //            All commands are gated by the `config.claudemeter.debug`
 //            enablement clause in package.json - they only appear in
@@ -20,6 +20,7 @@
 
 const vscode = require('vscode');
 const simulator = require('../simulator');
+const { AUTO_NATIVE_WINDOW } = require('../autoCompact');
 
 // Shared validator for 0..100 inputs (blank clears).
 const percentValidator = (s) =>
@@ -145,6 +146,16 @@ function registerSimulatorCommands(context, performFetch) {
             placeHolder: 'Force the context window',
             onPick: (choice) => simulator.setContextWindow(
                 choice === 'live' ? null : CONTEXT_WINDOW_CHOICES[choice]
+            ),
+            performFetch,
+        }),
+        // Forces Claude Code's default auto-compact window and its source label.
+        quickPickCommand({
+            id: 'claudemeter.simulate.compactWindow',
+            items: ['live', 'auto'],
+            placeHolder: 'Force the auto-compact window',
+            onPick: (choice) => simulator.setCompactWindow(
+                choice === 'live' ? null : { window: AUTO_NATIVE_WINDOW, source: 'auto' }
             ),
             performFetch,
         }),
