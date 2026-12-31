@@ -3,7 +3,7 @@
 // Purpose:   ESLint flat config for CommonJS VS Code extension
 // Language:  JavaScript (CommonJS)
 //
-// License:   FSL-1.1-ALv2
+// License:   MIT
 // Copyright: (c) 2026 HYPERI PTY LIMITED
 
 const js = require('@eslint/js');
